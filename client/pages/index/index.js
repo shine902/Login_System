@@ -294,8 +294,25 @@ Page({
         const updates = {
           isRecognizing: false,
           idCardRecognized: recognized,
-          captureTitle: recognized ? '点击可重新拍摄' : '未识别到身份证信息',
-          captureHint: recognized ? '请核对下方姓名与身份证号' : '请手动填写下方身份信息'
+          captureTitle: recognized ? '身份证已识别' : '未识别到身份证信息',
+          captureHint: recognized ? '照片已丢弃，仅保留姓名和身份证号' : '请手动填写下方身份信息'
+        }
+
+        // 识别成功立即丢弃照片：清空预览，并删除手机上的临时文件
+        if (recognized) {
+          const localImage = this.data.idCardImage
+          updates.idCardImage = ''
+          if (localImage) {
+            try {
+              wx.getFileSystemManager().unlink({
+                filePath: localImage,
+                success() {},
+                fail() {}
+              })
+            } catch (error) {
+              // 临时文件由微信管理，删除失败不影响登记
+            }
+          }
         }
 
         if (cardInfo.name) {
