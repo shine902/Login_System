@@ -40,6 +40,10 @@ public class EntryService {
     private final SequenceService sequences;
     private final AuditService auditService;
 
+    private static final long SUMMARY_TTL_MILLIS = 5000;
+    private volatile EntrySummary cachedSummary;
+    private volatile long summaryCachedAt;
+
     public EntryService(EntryRecordRepository records,
                         EntryReasonRepository reasons,
                         FieldCipher cipher,
@@ -129,6 +133,7 @@ public class EntryService {
         record.setCreatedAt(now);
         record.setUpdatedAt(now);
         records.save(record);
+        invalidateSummary();
 
         return new EntryCreateResponse(entryId);
     }
@@ -176,6 +181,7 @@ public class EntryService {
         record.setDeletedBy(AdminContext.current().username());
         record.setUpdatedAt(now);
         records.save(record);
+        invalidateSummary();
 
         auditService.record("ENTRY_DELETE", "ENTRY", entryId, "删除入场记录：" + record.getName(), ip);
         return entryId;
@@ -209,12 +215,29 @@ public class EntryService {
     }
 
     private EntrySummary summary() {
-        LocalDateTime todayStart = LocalDate.now(Times.ZONE).atStartOfDay();
-        return new EntrySummary(
-                records.countByDeletedFalse(),
-                records.countByDeletedFalseAndEntryTimeGreaterThanEqual(todayStart),
-                records.countByDeletedFalseAndEntryTimeGreaterThanEqual(todayStart.minusDays(6))
-        );
+        long now = System.currentTimeMillis();
+        EntrySummary cached = cachedSummary;
+        if (cached != null && now - summaryCachedAt < SUMMARY_TTL_MILLIS) {
+            return cached;
+        }
+        synchronized (this) {
+            if (cachedSummary != null && System.currentTimeMillis() - summaryCachedAt < SUMMARY_TTL_MILLIS) {
+                return cachedSummary;
+            }
+            LocalDateTime todayStart = LocalDate.now(Times.ZONE).atStartOfDay();
+            EntrySummary fresh = new EntrySummary(
+                    records.countByDeletedFalse(),
+                    records.countByDeletedFalseAndEntryTimeGreaterThanEqual(todayStart),
+                    records.countByDeletedFalseAndEntryTimeGreaterThanEqual(todayStart.minusDays(6))
+            );
+            cachedSummary = fresh;
+            summaryCachedAt = System.currentTimeMillis();
+            return fresh;
+        }
+    }
+
+    private void invalidateSummary() {
+        summaryCachedAt = 0L;
     }
 
     private EntryView toView(EntryRecord record) {
