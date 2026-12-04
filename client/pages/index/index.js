@@ -121,25 +121,15 @@ function findName(texts, pairs) {
   return ''
 }
 
-function findImage(pairs) {
-  const imageKeys = ['image', 'img', 'photo', 'avatar', 'imagepath', 'imageurl']
-  const match = pairs.find((item) => {
-    const isImageKey = imageKeys.some((key) => item.key.includes(key))
-    const isImageValue = /^(https?:\/\/|wxfile:\/\/|\/|data:image\/)/i.test(item.value)
-    return isImageKey && isImageValue
-  })
-  return match ? match.value : ''
-}
-
 function extractIdCardInfo(payload) {
   const pairs = []
   const texts = []
   collectText(payload, pairs, texts, 0)
 
+  // 只取姓名和身份证号：照片仅用于本次识别，不进入登记数据
   return {
     name: findName(texts, pairs),
-    idCardNo: findIdCard(texts, pairs),
-    image: findImage(pairs)
+    idCardNo: findIdCard(texts, pairs)
   }
 }
 
