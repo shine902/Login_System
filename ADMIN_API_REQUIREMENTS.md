@@ -74,7 +74,6 @@ Authorization: Bearer <token>
 | `page` | number | 是 | 页码，从 1 开始 |
 | `pageSize` | number | 是 | 每页数量；Excel 导出时前端会请求 `10000` |
 | `search` | string | 否 | 按姓名或身份证号模糊搜索 |
-| `entryType` | string | 否 | `emergency_exam`、`guest`、`construction_logistics` |
 | `dateFrom` | string | 否 | 开始日期，格式 `YYYY-MM-DD` |
 | `dateTo` | string | 否 | 结束日期，格式 `YYYY-MM-DD` |
 
@@ -90,8 +89,8 @@ Authorization: Bearer <token>
         "entryId": "E202612030001",
         "name": "张三",
         "idCardNo": "110101199001011234",
-        "entryType": "guest",
-        "entryTypeLabel": "外来宾客",
+        "reasonId": 1,
+        "reasonName": "应急局考试",
         "entryTime": "2026-12-03 20:30:00",
         "entryTimestamp": 1764765000000,
         "entryTimeIso": "2026-12-03T12:30:00.000Z",
@@ -105,10 +104,7 @@ Authorization: Bearer <token>
     "summary": {
       "total": 1,
       "today": 1,
-      "thisWeek": 1,
-      "emergencyExam": 0,
-      "guest": 1,
-      "constructionLogistics": 0
+      "thisWeek": 1
     }
   }
 }
@@ -149,3 +145,16 @@ Authorization: Bearer <token>
 2. 登录失效返回 HTTP `401`，前端会自动退出登录。
 3. 业务失败返回可直接展示给用户的 `message`。
 4. 所有管理接口必须校验 `Authorization: Bearer <token>`。
+
+## 入场事由管理（已实现）
+
+入场事由单独存放在 `entry_reason` 表，管理端新增/停用后会同步到小程序。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/api/admin/reasons` | 查询全部事由（含已停用） |
+| `POST` | `/api/admin/reasons` | 新增事由，请求体 `{ name, description, sortOrder }` |
+| `PUT` | `/api/admin/reasons/:id` | 修改名称/说明/排序，或通过 `enabled` 启用、停用 |
+| `DELETE` | `/api/admin/reasons/:id` | 停用事由（软下架，历史记录保留事由快照） |
+
+入场记录接口的 `items` 中新增 `reasonId`、`reasonName` 两个字段，用于列表与详情展示。

@@ -1,0 +1,44 @@
+package com.shine902.entry.web;
+
+import com.shine902.entry.common.ApiResponse;
+import com.shine902.entry.dto.EntryPageView;
+import com.shine902.entry.service.EntryService;
+import com.shine902.entry.support.RequestUtils;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.Map;
+
+@RestController
+@RequestMapping("/api/admin/entries")
+public class AdminEntryController {
+
+    private final EntryService entryService;
+
+    public AdminEntryController(EntryService entryService) {
+        this.entryService = entryService;
+    }
+
+    @GetMapping
+    public ApiResponse<EntryPageView> list(
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer pageSize,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) String dateFrom,
+            @RequestParam(required = false) String dateTo) {
+        return ApiResponse.ok("查询成功",
+                entryService.query(page, pageSize, search, dateFrom, dateTo));
+    }
+
+    @DeleteMapping("/{entryId}")
+    public ApiResponse<Map<String, String>> delete(@PathVariable String entryId,
+                                                   HttpServletRequest request) {
+        entryService.delete(entryId, RequestUtils.clientIp(request));
+        return ApiResponse.ok("删除成功", Map.of("entryId", entryId));
+    }
+}

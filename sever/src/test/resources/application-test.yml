@@ -1,0 +1,35 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:entrytest;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.H2Dialect
+  sql:
+    init:
+      mode: never
+
+app:
+  crypto:
+    key: integration-test-crypto-key
+    index-key: integration-test-index-key
+  auth:
+    jwt-secret: integration-test-jwt-secret
+    token-ttl: 1h
+  admin:
+    username: admin
+    password: test-password
+    display-name: 测试管理员
+  ocr:
+    provider: mock
+    mock-name: 张三
+    mock-id-card-no: 11010519491231002X
+
+logging:
+  level:
+    org.hibernate.SQL: warn

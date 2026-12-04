@@ -1,0 +1,24 @@
+# 依赖与构建产物
+admin-web/node_modules/
+admin-web/dist/
+sever/target/
+sever/data/
+sever/logs/
+admin-web/logs/
+*.log
+
+# 导出文件与参考资料
+exports/
+
+# 参考资料与压缩包（源码已解压，不再提交压缩包）
+temp/
+*.zip
+
+.DS_Store
+Thumbs.db
+.idea/
+*.iml
+
+# 本地环境变量（含数据库密码与加密密钥）
+*.local.ps1
+sever/.env.local.ps1

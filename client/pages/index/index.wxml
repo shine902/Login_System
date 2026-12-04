@@ -1,0 +1,103 @@
+<view class="page-shell">
+  <view class="form-panel">
+    <view class="ocr-navigator" bindtap="onCaptureIdCard">
+      <view class="capture-box {{idCardRecognized ? 'capture-box--done' : ''}}">
+        <view class="capture-visual">
+          <image
+            wx:if="{{idCardImage}}"
+            class="id-card-image"
+            src="{{idCardImage}}"
+            mode="aspectFill"
+          />
+          <view wx:else class="camera-icon {{idCardRecognized ? 'camera-icon--done' : ''}}">
+            <view class="camera-body">
+              <view class="camera-lens"></view>
+            </view>
+            <view class="camera-top"></view>
+          </view>
+        </view>
+        <text class="capture-title">{{captureTitle}}</text>
+        <text class="capture-hint">{{captureHint}}</text>
+        <text class="capture-auto-note">拍照自动填写姓名和身份证号</text>
+        <view wx:if="{{idCardRecognized}}" class="recognized-badge">
+          <view class="recognized-check"></view>
+          <text>身份证已识别</text>
+        </view>
+      </view>
+    </view>
+
+    <view class="form-divider"></view>
+
+    <view class="field-row">
+      <text class="field-label">姓名</text>
+      <input
+        class="field-input"
+        value="{{form.name}}"
+        data-field="name"
+        maxlength="30"
+        placeholder="请输入姓名"
+        placeholder-class="field-placeholder"
+        bindinput="onFieldInput"
+      />
+    </view>
+
+    <view class="field-row">
+      <text class="field-label">身份证号</text>
+      <input
+        class="field-input id-card-input"
+        value="{{form.idCardNo}}"
+        data-field="idCardNo"
+        maxlength="18"
+        placeholder="请输入身份证号"
+        placeholder-class="field-placeholder"
+        bindinput="onIdCardInput"
+      />
+    </view>
+
+    <view class="sync-row">
+      <view class="sync-label-group">
+        <text class="field-label">入场时间</text>
+        <text class="sync-tip">自动同步</text>
+      </view>
+      <view class="sync-value-group">
+        <view class="clock-icon">
+          <view class="clock-hand clock-hand--hour"></view>
+          <view class="clock-hand clock-hand--minute"></view>
+        </view>
+        <text class="sync-value">{{entryTime || '--'}}</text>
+      </view>
+    </view>
+
+    <picker
+      wx:if="{{reasons.length}}"
+      mode="selector"
+      range="{{reasons}}"
+      range-key="name"
+      value="{{reasonIndex}}"
+      bindchange="onReasonChange"
+    >
+      <view class="field-row picker-row">
+        <text class="field-label">入场事由</text>
+        <view class="picker-value-group">
+          <text class="{{selectedReasonLabel ? 'picker-value' : 'field-placeholder'}}">
+            {{selectedReasonLabel || '请选择入场事由'}}
+          </text>
+          <view class="chevron"></view>
+        </view>
+      </view>
+    </picker>
+  </view>
+
+  <text wx:if="{{formError}}" class="form-error">{{formError}}</text>
+
+  <button
+    class="submit-button"
+    loading="{{isSubmitting}}"
+    disabled="{{isSubmitting}}"
+    bindtap="onSubmit"
+  >
+    提交登记
+  </button>
+
+  <text class="privacy-note">身份信息仅用于本次入场登记</text>
+</view>
