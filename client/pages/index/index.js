@@ -106,10 +106,26 @@ function canUseLocalOcr() {
   }
 }
 
+function isPlausibleName(value) {
+  return (
+    /^[\u4e00-\u9fa5·]{2,6}$/.test(value) &&
+    !/(性别|民族|出生|住址|公民|号码|姓名|签发|有效)/.test(value)
+  )
+}
+
 function parseLocalOcrTexts(texts) {
-  const lines = (texts || [])
-    .map((text) => String(text || '').replace(/\s+/g, ' ').trim())
-    .filter(Boolean)
+  // 一个 anchor.text 里可能包含换行，必须拆成独立行再解析
+  const lines = []
+  ;(texts || []).forEach((text) => {
+    String(text || '')
+      .split(/\r?\n/)
+      .forEach((part) => {
+        const line = part.replace(/\s+/g, ' ').trim()
+        if (line) {
+          lines.push(line)
+        }
+      })
+  })
   const joined = lines.join(' ')
   const pairs = []
   let name = findName(lines, pairs)
@@ -130,13 +146,13 @@ function parseLocalOcrTexts(texts) {
     if (nameIndex >= 0) {
       const next = lines[nameIndex + 1] || ''
       const candidate = cleanName(next.replace(/^(性别|民族|出生|住址).*/, ''))
-      if (/^[\u4e00-\u9fa5·]{2,20}$/.test(candidate)) {
+      if (isPlausibleName(candidate)) {
         name = candidate
       }
     }
   }
 
-  if (name && /^(姓名|性别|民族|出生|住址|公民身份号码)$/.test(name)) {
+  if (name && !isPlausibleName(name)) {
     name = ''
   }
 
@@ -385,6 +401,7 @@ Page({
                       }
                     })
                     console.log('[entry] ocr collected=' + collected.length)
+                    console.log('[entry] ocr text=' + collected.join(' | ').replace(/[0-9]/g, '*'))
 
                     if (ID_CARD_18_PATTERN.test(collected.join(' '))) {
                       finish(collected)
@@ -499,14 +516,26 @@ Page({
           '[entry] parsed nameLen=' + (cardInfo.name ? cardInfo.name.length : 0) +
           ' idLen=' + (cardInfo.idCardNo ? cardInfo.idCardNo.length : 0)
         )
-        const recognized = Boolean(cardInfo.name || cardInfo.idCardNo)
+        const hasName = Boolean(cardInfo.name)
+        const hasIdCard = Boolean(cardInfo.idCardNo)
+        const recognized = hasName && hasIdCard
+        let captureTitle = '未识别到身份证信息'
+        let captureHint = '照片已丢弃，请手动填写下方身份信息'
+        if (recognized) {
+          captureTitle = '身份证已识别'
+          captureHint = '照片已丢弃，仅保留姓名和身份证号'
+        } else if (hasIdCard) {
+          captureTitle = '已识别身份证号'
+          captureHint = '未识别到姓名，请手动补充'
+        } else if (hasName) {
+          captureTitle = '已识别姓名'
+          captureHint = '未识别到身份证号，请手动补充'
+        }
         const updates = {
           isRecognizing: false,
           idCardRecognized: recognized,
-          captureTitle: recognized ? '身份证已识别' : '未识别到身份证信息',
-          captureHint: recognized
-            ? '照片已丢弃，仅保留姓名和身份证号'
-            : '照片已丢弃，请手动填写下方身份信息'
+          captureTitle,
+          captureHint
         }
 
         // 识别结束（成功或失败）都立即丢弃照片
@@ -521,7 +550,13 @@ Page({
 
         this.setData(updates)
         wx.showToast({
-          title: recognized ? '身份证识别成功' : '请手动填写身份信息',
+          title: recognized
+            ? '身份证识别成功'
+            : hasIdCard
+              ? '请手动补充姓名'
+              : hasName
+                ? '请手动补充身份证号'
+                : '请手动填写身份信息',
           icon: recognized ? 'success' : 'none'
         })
       })
