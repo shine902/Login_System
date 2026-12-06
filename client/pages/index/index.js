@@ -276,8 +276,37 @@ Page({
 
   recognizeIdCardLocally(filePath) {
     return new Promise((resolve, reject) => {
+      let completed = false
+      let watchdog = null
+      let sessionRef = null
+
+      // 整体超时兜底：图片加载、VK 启动、OCR 任一环节卡住都会在 8 秒后返回
+      const complete = (texts, error) => {
+        if (completed) {
+          return
+        }
+        completed = true
+        if (watchdog) {
+          clearTimeout(watchdog)
+        }
+        if (sessionRef) {
+          try {
+            sessionRef.destroy()
+          } catch (destroyError) {
+            // 忽略销毁异常
+          }
+        }
+        if (error) {
+          reject(error)
+        } else {
+          resolve(texts)
+        }
+      }
+
+      watchdog = setTimeout(() => complete(null, new Error('识别超时，请手动填写')), 8000)
+
       if (!canUseLocalOcr()) {
-        reject(new Error('当前微信版本不支持本地识别，请手动填写'))
+        complete(null, new Error('当前微信版本不支持本地识别，请手动填写'))
         return
       }
 
@@ -291,11 +320,11 @@ Page({
             .exec((result) => {
               const canvas = result && result[0] && result[0].node
               if (!canvas) {
-                reject(new Error('识别组件初始化失败，请手动填写'))
+                complete(null, new Error('识别组件初始化失败，请手动填写'))
                 return
               }
 
-              const maxSide = 1600
+              const maxSide = 1280
               const scale = Math.min(1, maxSide / Math.max(info.width, info.height))
               const width = Math.max(1, Math.round(info.width * scale))
               const height = Math.max(1, Math.round(info.height * scale))
@@ -306,6 +335,9 @@ Page({
               const image = canvas.createImage()
 
               image.onload = () => {
+                if (completed) {
+                  return
+                }
                 try {
                   context.drawImage(image, 0, 0, width, height)
                   const frame = context.getImageData(0, 0, width, height)
@@ -313,35 +345,16 @@ Page({
                     track: { OCR: { mode: 2 } },
                     version: 'v1'
                   })
+                  sessionRef = session
 
-                  let settled = false
-                  let timer = null
                   let debounceTimer = null
                   const collected = []
                   const finish = (texts, error) => {
-                    if (settled) {
-                      return
-                    }
-                    settled = true
-                    if (timer) {
-                      clearTimeout(timer)
-                    }
                     if (debounceTimer) {
                       clearTimeout(debounceTimer)
                     }
-                    try {
-                      session.destroy()
-                    } catch (destroyError) {
-                      // 忽略销毁异常
-                    }
-                    if (error) {
-                      reject(error)
-                    } else {
-                      resolve(texts)
-                    }
+                    complete(texts, error)
                   }
-
-                  timer = setTimeout(() => finish(null, new Error('识别超时，请手动填写')), 8000)
 
                   session.on('updateAnchors', (anchors) => {
                     const texts = (anchors || [])
@@ -387,19 +400,18 @@ Page({
                     }
                   })
                 } catch (drawError) {
-                  reject(new Error('图片处理失败，请手动填写'))
+                  complete(null, new Error('图片处理失败，请手动填写'))
                 }
               }
 
-              image.onerror = () => reject(new Error('图片加载失败，请手动填写'))
+              image.onerror = () => complete(null, new Error('图片加载失败，请手动填写'))
               image.src = filePath
             })
         },
-        fail: () => reject(new Error('读取图片失败，请手动填写'))
+        fail: () => complete(null, new Error('读取图片失败，请手动填写'))
       })
     })
   },
-
   discardIdCardImage() {
     const localImage = this.idCardTempPath
     this.idCardTempPath = ''
@@ -432,7 +444,7 @@ Page({
           entryTime: formatTime(now),
           entryTimestamp: now.getTime(),
           captureTitle: '正在识别身份证',
-          captureHint: '照片不会保留在页面上',
+          captureHint: '正在识别，最多 8 秒',
           formError: ''
         })
         return this.recognizeIdCardLocally(filePath).then((texts) => parseLocalOcrTexts(texts))
