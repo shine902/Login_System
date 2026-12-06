@@ -242,12 +242,10 @@ Page({
   },
 
   onLoad() {
-    console.log('[entry] onLoad')
     this.syncEntryTime()
   },
 
   onShow() {
-    console.log('[entry] onShow')
     if (!this.data.entryTime) {
       this.syncEntryTime()
     }
@@ -255,10 +253,8 @@ Page({
   },
 
   loadReasons() {
-    console.log('[entry] loadReasons start')
     fetchEntryReasons()
       .then((items) => {
-        console.log('[entry] loadReasons result=' + (items ? items.length : 0))
         if (!items || !items.length) {
           this.setData({
             reasons: [],
@@ -312,10 +308,6 @@ Page({
         if (watchdog) {
           clearTimeout(watchdog)
         }
-        console.log(
-          '[entry] ocr finishing lines=' + (texts ? texts.length : 0) +
-          (error ? ' error=' + error.message : '')
-        )
         // 先给页面结果，再异步销毁会话；部分安卓机型 destroy 会阻塞 JS 线程
         if (error) {
           reject(error)
@@ -349,7 +341,6 @@ Page({
           const scale = Math.min(1, maxSide / Math.max(info.width, info.height))
           const width = Math.max(1, Math.round(info.width * scale))
           const height = Math.max(1, Math.round(info.height * scale))
-          console.log('[entry] ocr image ' + width + 'x' + height)
 
           const handleCanvas = (canvas) => {
             if (completed) {
@@ -360,13 +351,11 @@ Page({
               canvas.height = height
               const context = canvas.getContext('2d')
               const image = canvas.createImage()
-              console.log('[entry] ocr canvas ready')
 
               image.onload = () => {
                 if (completed) {
                   return
                 }
-                console.log('[entry] ocr image loaded')
                 try {
                   context.drawImage(image, 0, 0, width, height)
                   const frame = context.getImageData(0, 0, width, height)
@@ -392,7 +381,6 @@ Page({
                     if (!texts.length) {
                       return
                     }
-                    console.log('[entry] ocr anchors=' + texts.length)
 
                     texts.forEach((text) => {
                       const line = String(text).trim()
@@ -400,8 +388,6 @@ Page({
                         collected.push(line)
                       }
                     })
-                    console.log('[entry] ocr collected=' + collected.length)
-                    console.log('[entry] ocr text=' + collected.join(' | ').replace(/[0-9]/g, '*'))
 
                     if (ID_CARD_18_PATTERN.test(collected.join(' '))) {
                       finish(collected)
@@ -415,7 +401,6 @@ Page({
                   })
 
                   session.start((errno) => {
-                    console.log('[entry] ocr session start errno=' + errno)
                     if (errno) {
                       finish(null, new Error('当前设备不支持本地识别，请手动填写'))
                       return
@@ -426,7 +411,6 @@ Page({
                         width,
                         height
                       })
-                      console.log('[entry] ocr runOCR called')
                     } catch (runError) {
                       finish(null, new Error('本地识别调用失败，请手动填写'))
                     }
@@ -488,14 +472,12 @@ Page({
   },
 
   onCaptureIdCard() {
-    console.log('[entry] capture tapped')
     if (this.data.isRecognizing) {
       return
     }
 
     chooseIdCardImage()
       .then((filePath) => {
-        console.log('[entry] image picked')
         const now = new Date()
         // 照片只用于本机识别，不在页面上展示
         this.idCardTempPath = filePath
@@ -512,10 +494,6 @@ Page({
       })
       .then((result) => {
         const cardInfo = result || { name: '', idCardNo: '' }
-        console.log(
-          '[entry] parsed nameLen=' + (cardInfo.name ? cardInfo.name.length : 0) +
-          ' idLen=' + (cardInfo.idCardNo ? cardInfo.idCardNo.length : 0)
-        )
         const hasName = Boolean(cardInfo.name)
         const hasIdCard = Boolean(cardInfo.idCardNo)
         const recognized = hasName && hasIdCard
@@ -627,7 +605,6 @@ Page({
   },
 
   onSubmit() {
-    console.log('[entry] submit tapped')
     if (this.data.isSubmitting) {
       return
     }
