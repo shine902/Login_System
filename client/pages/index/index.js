@@ -564,11 +564,16 @@ Page({
 
     submitEntry(payload)
       .then((result) => {
-        wx.showToast({
-          title: result && result.mock ? '已保存到本机' : '登记成功',
-          icon: 'success'
-        })
+        const name = payload.name || ''
+        const isMock = Boolean(result && result.mock)
         this.resetForm()
+        wx.showModal({
+          title: isMock ? '已保存到本机' : '提交成功',
+          content: name ? name + '，入场登记已提交成功' : '入场登记已提交成功',
+          showCancel: false,
+          confirmText: '知道了',
+          confirmColor: '#0f766e'
+        })
       })
       .catch((error) => {
         this.setData({
