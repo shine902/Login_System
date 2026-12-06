@@ -3,13 +3,7 @@
     <view class="ocr-navigator" bindtap="onCaptureIdCard">
       <view class="capture-box {{idCardRecognized ? 'capture-box--done' : ''}}">
         <view class="capture-visual">
-          <image
-            wx:if="{{idCardImage}}"
-            class="id-card-image"
-            src="{{idCardImage}}"
-            mode="aspectFill"
-          />
-          <view wx:else class="camera-icon {{idCardRecognized ? 'camera-icon--done' : ''}}">
+          <view class="camera-icon {{idCardRecognized ? 'camera-icon--done' : ''}}">
             <view class="camera-body">
               <view class="camera-lens"></view>
             </view>

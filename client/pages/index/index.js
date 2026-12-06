@@ -110,8 +110,19 @@ function parseLocalOcrTexts(texts) {
   const lines = (texts || [])
     .map((text) => String(text || '').replace(/\s+/g, ' ').trim())
     .filter(Boolean)
+  const joined = lines.join(' ')
   const pairs = []
   let name = findName(lines, pairs)
+
+  if (!name) {
+    // 整段文本兜底：兼容 OCR 把「姓名」和名字拆成多行
+    const matched = joined.match(
+      /(?:姓名|名字)\s*[:：]?\s*([\u4e00-\u9fa5·]{2,10}?)(?=\s|性别|民族|出生|住址|公民身份号码|$)/
+    )
+    if (matched) {
+      name = cleanName(matched[1])
+    }
+  }
 
   if (!name) {
     // 兼容「姓名」单独一行、下一行才是名字的排版
@@ -125,9 +136,20 @@ function parseLocalOcrTexts(texts) {
     }
   }
 
+  if (name && /^(姓名|性别|民族|出生|住址|公民身份号码)$/.test(name)) {
+    name = ''
+  }
+
+  // 身份证号必须通过校验位，避免把 OCR 误读的数字填进去
+  let idCardNo = findIdCard(lines, pairs)
+  if (!idCardNo || !isValidIdCard(idCardNo)) {
+    const candidates = joined.match(/[1-9]\d{16}[\dXx]/g) || []
+    idCardNo = candidates.find((value) => isValidIdCard(value)) || ''
+  }
+
   return {
     name: name || '',
-    idCardNo: findIdCard(lines, pairs) || ''
+    idCardNo: idCardNo || ''
   }
 }
 
@@ -194,7 +216,6 @@ Page({
     selectedReasonLabel: '',
     entryTime: '',
     entryTimestamp: 0,
-    idCardImage: '',
     idCardRecognized: false,
     isRecognizing: false,
     captureTitle: '点击拍摄身份证',
@@ -379,6 +400,22 @@ Page({
     })
   },
 
+  discardIdCardImage() {
+    const localImage = this.idCardTempPath
+    this.idCardTempPath = ''
+    if (localImage) {
+      try {
+        wx.getFileSystemManager().unlink({
+          filePath: localImage,
+          success() {},
+          fail() {}
+        })
+      } catch (error) {
+        // 临时文件由微信管理，删除失败不影响登记
+      }
+    }
+  },
+
   onCaptureIdCard() {
     if (this.data.isRecognizing) {
       return
@@ -387,14 +424,15 @@ Page({
     chooseIdCardImage()
       .then((filePath) => {
         const now = new Date()
+        // 照片只用于本机识别，不在页面上展示
+        this.idCardTempPath = filePath
         this.setData({
-          idCardImage: filePath,
           idCardRecognized: false,
           isRecognizing: true,
           entryTime: formatTime(now),
           entryTimestamp: now.getTime(),
-          captureTitle: '身份证照片已拍摄',
-          captureHint: '正在读取身份证信息',
+          captureTitle: '正在识别身份证',
+          captureHint: '照片不会保留在页面上',
           formError: ''
         })
         return this.recognizeIdCardLocally(filePath).then((texts) => parseLocalOcrTexts(texts))
@@ -406,25 +444,13 @@ Page({
           isRecognizing: false,
           idCardRecognized: recognized,
           captureTitle: recognized ? '身份证已识别' : '未识别到身份证信息',
-          captureHint: recognized ? '照片已丢弃，仅保留姓名和身份证号' : '请手动填写下方身份信息'
+          captureHint: recognized
+            ? '照片已丢弃，仅保留姓名和身份证号'
+            : '照片已丢弃，请手动填写下方身份信息'
         }
 
-        // 识别成功立即丢弃照片：清空预览，并删除手机上的临时文件
-        if (recognized) {
-          const localImage = this.data.idCardImage
-          updates.idCardImage = ''
-          if (localImage) {
-            try {
-              wx.getFileSystemManager().unlink({
-                filePath: localImage,
-                success() {},
-                fail() {}
-              })
-            } catch (error) {
-              // 临时文件由微信管理，删除失败不影响登记
-            }
-          }
-        }
+        // 识别结束（成功或失败）都立即丢弃照片
+        this.discardIdCardImage()
 
         if (cardInfo.name) {
           updates['form.name'] = cardInfo.name
@@ -440,10 +466,11 @@ Page({
         })
       })
       .catch((error) => {
+        this.discardIdCardImage()
         this.setData({
           isRecognizing: false,
           captureTitle: '点击重新拍摄身份证',
-          captureHint: error.message || '识别失败，请手动填写下方信息'
+          captureHint: '照片已丢弃，请手动填写下方信息'
         })
         wx.showToast({
           title: error.message || '拍摄失败',
@@ -559,6 +586,7 @@ Page({
 
   resetForm() {
     const now = new Date()
+    this.idCardTempPath = ''
     const firstReason = this.data.reasons[0]
     this.setData({
       form: {
@@ -570,7 +598,6 @@ Page({
       selectedReasonLabel: firstReason ? firstReason.name : '',
       entryTime: formatTime(now),
       entryTimestamp: now.getTime(),
-      idCardImage: '',
       idCardRecognized: false,
       isRecognizing: false,
       captureTitle: '点击拍摄身份证',
