@@ -214,6 +214,7 @@ Page({
     reasonIndex: 0,
     selectedReasonId: null,
     selectedReasonLabel: '',
+    reasonLoadFailed: false,
     entryTime: '',
     entryTimestamp: 0,
     idCardRecognized: false,
@@ -225,10 +226,12 @@ Page({
   },
 
   onLoad() {
+    console.log('[entry] onLoad')
     this.syncEntryTime()
   },
 
   onShow() {
+    console.log('[entry] onShow')
     if (!this.data.entryTime) {
       this.syncEntryTime()
     }
@@ -236,14 +239,17 @@ Page({
   },
 
   loadReasons() {
+    console.log('[entry] loadReasons start')
     fetchEntryReasons()
       .then((items) => {
+        console.log('[entry] loadReasons result=' + (items ? items.length : 0))
         if (!items || !items.length) {
           this.setData({
             reasons: [],
             reasonIndex: 0,
             selectedReasonId: null,
-            selectedReasonLabel: ''
+            selectedReasonLabel: '',
+            reasonLoadFailed: true
           })
           return
         }
@@ -258,11 +264,13 @@ Page({
           reasons: items,
           reasonIndex,
           selectedReasonId: selected ? selected.id : null,
-          selectedReasonLabel: selected ? selected.name : ''
+          selectedReasonLabel: selected ? selected.name : '',
+          reasonLoadFailed: false
         })
       })
-      .catch(() => {
-        // 同步失败时保持原有选择，不影响登记
+      .catch((error) => {
+        console.warn('[entry] loadReasons failed', error && error.message)
+        this.setData({ reasonLoadFailed: true })
       })
   },
 
@@ -429,6 +437,7 @@ Page({
   },
 
   onCaptureIdCard() {
+    console.log('[entry] capture tapped')
     if (this.data.isRecognizing) {
       return
     }
@@ -543,6 +552,7 @@ Page({
   },
 
   onSubmit() {
+    console.log('[entry] submit tapped')
     if (this.data.isSubmitting) {
       return
     }
