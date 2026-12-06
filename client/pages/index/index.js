@@ -296,19 +296,26 @@ Page({
         if (watchdog) {
           clearTimeout(watchdog)
         }
-        if (sessionRef) {
-          try {
-            sessionRef.destroy()
-          } catch (destroyError) {
-            // 忽略销毁异常
-          }
-        }
+        console.log(
+          '[entry] ocr finishing lines=' + (texts ? texts.length : 0) +
+          (error ? ' error=' + error.message : '')
+        )
+        // 先给页面结果，再异步销毁会话；部分安卓机型 destroy 会阻塞 JS 线程
         if (error) {
-          console.warn('[entry] ocr error: ' + error.message)
           reject(error)
         } else {
-          console.log('[entry] ocr complete lines=' + (texts ? texts.length : 0))
           resolve(texts)
+        }
+        const session = sessionRef
+        sessionRef = null
+        if (session) {
+          setTimeout(() => {
+            try {
+              session.destroy()
+            } catch (destroyError) {
+              // 忽略销毁异常
+            }
+          }, 0)
         }
       }
 
@@ -377,6 +384,7 @@ Page({
                         collected.push(line)
                       }
                     })
+                    console.log('[entry] ocr collected=' + collected.length)
 
                     if (ID_CARD_18_PATTERN.test(collected.join(' '))) {
                       finish(collected)
@@ -487,6 +495,10 @@ Page({
       })
       .then((result) => {
         const cardInfo = result || { name: '', idCardNo: '' }
+        console.log(
+          '[entry] parsed nameLen=' + (cardInfo.name ? cardInfo.name.length : 0) +
+          ' idLen=' + (cardInfo.idCardNo ? cardInfo.idCardNo.length : 0)
+        )
         const recognized = Boolean(cardInfo.name || cardInfo.idCardNo)
         const updates = {
           isRecognizing: false,
