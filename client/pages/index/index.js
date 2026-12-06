@@ -288,7 +288,6 @@ Page({
       let watchdog = null
       let sessionRef = null
 
-      // 整体超时兜底：图片加载、VK 启动、OCR 任一环节卡住都会在 8 秒后返回
       const complete = (texts, error) => {
         if (completed) {
           return
@@ -305,8 +304,10 @@ Page({
           }
         }
         if (error) {
+          console.warn('[entry] ocr error: ' + error.message)
           reject(error)
         } else {
+          console.log('[entry] ocr complete lines=' + (texts ? texts.length : 0))
           resolve(texts)
         }
       }
@@ -321,31 +322,28 @@ Page({
       wx.getImageInfo({
         src: filePath,
         success: (info) => {
-          wx.createSelectorQuery()
-            .in(this)
-            .select('#ocr-canvas')
-            .fields({ node: true })
-            .exec((result) => {
-              const canvas = result && result[0] && result[0].node
-              if (!canvas) {
-                complete(null, new Error('识别组件初始化失败，请手动填写'))
-                return
-              }
+          const maxSide = 1024
+          const scale = Math.min(1, maxSide / Math.max(info.width, info.height))
+          const width = Math.max(1, Math.round(info.width * scale))
+          const height = Math.max(1, Math.round(info.height * scale))
+          console.log('[entry] ocr image ' + width + 'x' + height)
 
-              const maxSide = 1280
-              const scale = Math.min(1, maxSide / Math.max(info.width, info.height))
-              const width = Math.max(1, Math.round(info.width * scale))
-              const height = Math.max(1, Math.round(info.height * scale))
-
+          const handleCanvas = (canvas) => {
+            if (completed) {
+              return
+            }
+            try {
               canvas.width = width
               canvas.height = height
               const context = canvas.getContext('2d')
               const image = canvas.createImage()
+              console.log('[entry] ocr canvas ready')
 
               image.onload = () => {
                 if (completed) {
                   return
                 }
+                console.log('[entry] ocr image loaded')
                 try {
                   context.drawImage(image, 0, 0, width, height)
                   const frame = context.getImageData(0, 0, width, height)
@@ -371,8 +369,8 @@ Page({
                     if (!texts.length) {
                       return
                     }
+                    console.log('[entry] ocr anchors=' + texts.length)
 
-                    // OCR 可能分多次回调，累积所有文字行再解析
                     texts.forEach((text) => {
                       const line = String(text).trim()
                       if (line && collected.indexOf(line) === -1) {
@@ -380,7 +378,6 @@ Page({
                       }
                     })
 
-                    // 已经出现完整身份证号就不用再等
                     if (ID_CARD_18_PATTERN.test(collected.join(' '))) {
                       finish(collected)
                       return
@@ -393,6 +390,7 @@ Page({
                   })
 
                   session.start((errno) => {
+                    console.log('[entry] ocr session start errno=' + errno)
                     if (errno) {
                       finish(null, new Error('当前设备不支持本地识别，请手动填写'))
                       return
@@ -403,6 +401,7 @@ Page({
                         width,
                         height
                       })
+                      console.log('[entry] ocr runOCR called')
                     } catch (runError) {
                       finish(null, new Error('本地识别调用失败，请手动填写'))
                     }
@@ -414,6 +413,33 @@ Page({
 
               image.onerror = () => complete(null, new Error('图片加载失败，请手动填写'))
               image.src = filePath
+            } catch (canvasError) {
+              complete(null, new Error('识别组件初始化失败，请手动填写'))
+            }
+          }
+
+          // 优先用离屏画布，避免隐藏 canvas 节点在部分机型上不触发 onload
+          if (wx.createOffscreenCanvas) {
+            try {
+              const canvas = wx.createOffscreenCanvas({ type: '2d', width, height })
+              handleCanvas(canvas)
+              return
+            } catch (offscreenError) {
+              console.warn('[entry] offscreen canvas failed, fallback to node')
+            }
+          }
+
+          wx.createSelectorQuery()
+            .in(this)
+            .select('#ocr-canvas')
+            .fields({ node: true })
+            .exec((result) => {
+              const canvas = result && result[0] && result[0].node
+              if (!canvas) {
+                complete(null, new Error('识别组件初始化失败，请手动填写'))
+                return
+              }
+              handleCanvas(canvas)
             })
         },
         fail: () => complete(null, new Error('读取图片失败，请手动填写'))
@@ -444,6 +470,7 @@ Page({
 
     chooseIdCardImage()
       .then((filePath) => {
+        console.log('[entry] image picked')
         const now = new Date()
         // 照片只用于本机识别，不在页面上展示
         this.idCardTempPath = filePath
@@ -487,6 +514,7 @@ Page({
         })
       })
       .catch((error) => {
+        console.warn('[entry] capture failed: ' + (error && error.message))
         this.discardIdCardImage()
         this.setData({
           isRecognizing: false,
