@@ -316,3 +316,12 @@ page {
   line-height: 1.5;
   text-align: center;
 }
+
+.ocr-canvas {
+  position: fixed;
+  left: -9999px;
+  top: 0;
+  width: 320px;
+  height: 200px;
+  pointer-events: none;
+}

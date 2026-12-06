@@ -1,5 +1,5 @@
 const { formatTime } = require('../../utils/util')
-const { recognizeIdCard, submitEntry, fetchEntryReasons } = require('../../api/entry')
+const { submitEntry, fetchEntryReasons } = require('../../api/entry')
 
 const NAME_KEYS = ['name', 'fullname', 'ocrname', 'xm', '姓名', '名字']
 const ID_CARD_KEYS = [
@@ -27,47 +27,6 @@ function normalizeKey(key) {
   return String(key || '')
     .replace(/[\s_\-:：]/g, '')
     .toLowerCase()
-}
-
-function collectText(value, pairs, texts, depth) {
-  if (value === null || value === undefined || depth > 8) {
-    return
-  }
-
-  if (typeof value === 'string') {
-    const text = value.trim()
-    if (!text) {
-      return
-    }
-
-    texts.push(text)
-    if ((text.startsWith('{') && text.endsWith('}')) || (text.startsWith('[') && text.endsWith(']'))) {
-      try {
-        collectText(JSON.parse(text), pairs, texts, depth + 1)
-      } catch (error) {
-        // Non-JSON strings are still kept as OCR text.
-      }
-    }
-    return
-  }
-
-  if (typeof value !== 'object') {
-    return
-  }
-
-  Object.keys(value).forEach((key) => {
-    const child = value[key]
-    const normalizedKey = normalizeKey(key)
-
-    if (typeof child === 'string' || typeof child === 'number') {
-      pairs.push({
-        key: normalizedKey,
-        value: String(child).trim()
-      })
-    }
-
-    collectText(child, pairs, texts, depth + 1)
-  })
 }
 
 function getCandidate(pairs, aliases) {
@@ -121,15 +80,54 @@ function findName(texts, pairs) {
   return ''
 }
 
-function extractIdCardInfo(payload) {
-  const pairs = []
-  const texts = []
-  collectText(payload, pairs, texts, 0)
+function compareVersion(left, right) {
+  const a = String(left || '0').split('.').map(Number)
+  const b = String(right || '0').split('.').map(Number)
+  const length = Math.max(a.length, b.length)
+  for (let i = 0; i < length; i += 1) {
+    const x = a[i] || 0
+    const y = b[i] || 0
+    if (x !== y) {
+      return x > y ? 1 : -1
+    }
+  }
+  return 0
+}
 
-  // 只取姓名和身份证号：照片仅用于本次识别，不进入登记数据
+function canUseLocalOcr() {
+  if (typeof wx.createVKSession !== 'function') {
+    return false
+  }
+  try {
+    const info = wx.getSystemInfoSync()
+    return compareVersion(info.SDKVersion, '2.27.0') >= 0
+  } catch (error) {
+    return false
+  }
+}
+
+function parseLocalOcrTexts(texts) {
+  const lines = (texts || [])
+    .map((text) => String(text || '').replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+  const pairs = []
+  let name = findName(lines, pairs)
+
+  if (!name) {
+    // 兼容「姓名」单独一行、下一行才是名字的排版
+    const nameIndex = lines.findIndex((line) => /^姓名$/.test(line.replace(/\s/g, '')))
+    if (nameIndex >= 0) {
+      const next = lines[nameIndex + 1] || ''
+      const candidate = cleanName(next.replace(/^(性别|民族|出生|住址).*/, ''))
+      if (/^[\u4e00-\u9fa5·]{2,20}$/.test(candidate)) {
+        name = candidate
+      }
+    }
+  }
+
   return {
-    name: findName(texts, pairs),
-    idCardNo: findIdCard(texts, pairs)
+    name: name || '',
+    idCardNo: findIdCard(lines, pairs) || ''
   }
 }
 
@@ -255,6 +253,132 @@ Page({
     })
   },
 
+  recognizeIdCardLocally(filePath) {
+    return new Promise((resolve, reject) => {
+      if (!canUseLocalOcr()) {
+        reject(new Error('当前微信版本不支持本地识别，请手动填写'))
+        return
+      }
+
+      wx.getImageInfo({
+        src: filePath,
+        success: (info) => {
+          wx.createSelectorQuery()
+            .in(this)
+            .select('#ocr-canvas')
+            .fields({ node: true })
+            .exec((result) => {
+              const canvas = result && result[0] && result[0].node
+              if (!canvas) {
+                reject(new Error('识别组件初始化失败，请手动填写'))
+                return
+              }
+
+              const maxSide = 1600
+              const scale = Math.min(1, maxSide / Math.max(info.width, info.height))
+              const width = Math.max(1, Math.round(info.width * scale))
+              const height = Math.max(1, Math.round(info.height * scale))
+
+              canvas.width = width
+              canvas.height = height
+              const context = canvas.getContext('2d')
+              const image = canvas.createImage()
+
+              image.onload = () => {
+                try {
+                  context.drawImage(image, 0, 0, width, height)
+                  const frame = context.getImageData(0, 0, width, height)
+                  const session = wx.createVKSession({
+                    track: { OCR: { mode: 2 } },
+                    version: 'v1'
+                  })
+
+                  let settled = false
+                  let timer = null
+                  let debounceTimer = null
+                  const collected = []
+                  const finish = (texts, error) => {
+                    if (settled) {
+                      return
+                    }
+                    settled = true
+                    if (timer) {
+                      clearTimeout(timer)
+                    }
+                    if (debounceTimer) {
+                      clearTimeout(debounceTimer)
+                    }
+                    try {
+                      session.destroy()
+                    } catch (destroyError) {
+                      // 忽略销毁异常
+                    }
+                    if (error) {
+                      reject(error)
+                    } else {
+                      resolve(texts)
+                    }
+                  }
+
+                  timer = setTimeout(() => finish(null, new Error('识别超时，请手动填写')), 8000)
+
+                  session.on('updateAnchors', (anchors) => {
+                    const texts = (anchors || [])
+                      .map((anchor) => anchor && anchor.text)
+                      .filter(Boolean)
+                    if (!texts.length) {
+                      return
+                    }
+
+                    // OCR 可能分多次回调，累积所有文字行再解析
+                    texts.forEach((text) => {
+                      const line = String(text).trim()
+                      if (line && collected.indexOf(line) === -1) {
+                        collected.push(line)
+                      }
+                    })
+
+                    // 已经出现完整身份证号就不用再等
+                    if (ID_CARD_18_PATTERN.test(collected.join(' '))) {
+                      finish(collected)
+                      return
+                    }
+
+                    if (debounceTimer) {
+                      clearTimeout(debounceTimer)
+                    }
+                    debounceTimer = setTimeout(() => finish(collected), 900)
+                  })
+
+                  session.start((errno) => {
+                    if (errno) {
+                      finish(null, new Error('当前设备不支持本地识别，请手动填写'))
+                      return
+                    }
+                    try {
+                      session.runOCR({
+                        frameBuffer: frame.data.buffer,
+                        width,
+                        height
+                      })
+                    } catch (runError) {
+                      finish(null, new Error('本地识别调用失败，请手动填写'))
+                    }
+                  })
+                } catch (drawError) {
+                  reject(new Error('图片处理失败，请手动填写'))
+                }
+              }
+
+              image.onerror = () => reject(new Error('图片加载失败，请手动填写'))
+              image.src = filePath
+            })
+        },
+        fail: () => reject(new Error('读取图片失败，请手动填写'))
+      })
+    })
+  },
+
   onCaptureIdCard() {
     if (this.data.isRecognizing) {
       return
@@ -273,23 +397,10 @@ Page({
           captureHint: '正在读取身份证信息',
           formError: ''
         })
-        return recognizeIdCard(filePath)
+        return this.recognizeIdCardLocally(filePath).then((texts) => parseLocalOcrTexts(texts))
       })
       .then((result) => {
-        if (!result) {
-          this.setData({
-            isRecognizing: false,
-            captureTitle: '点击可重新拍摄',
-            captureHint: '请手动填写下方姓名和身份证号'
-          })
-          wx.showToast({
-            title: '请手动填写身份信息',
-            icon: 'none'
-          })
-          return
-        }
-
-        const cardInfo = extractIdCardInfo(result)
+        const cardInfo = result || { name: '', idCardNo: '' }
         const recognized = Boolean(cardInfo.name || cardInfo.idCardNo)
         const updates = {
           isRecognizing: false,
@@ -332,7 +443,7 @@ Page({
         this.setData({
           isRecognizing: false,
           captureTitle: '点击重新拍摄身份证',
-          captureHint: '拍摄失败，也可以直接手动填写'
+          captureHint: error.message || '识别失败，请手动填写下方信息'
         })
         wx.showToast({
           title: error.message || '拍摄失败',

@@ -10,7 +10,7 @@
 
 ### 微信小程序
 
-- 拍摄身份证 → OCR 自动填写姓名、身份证号（识别成功后立即丢弃照片）
+- 拍摄身份证 → 微信 VisionKit 端侧 OCR 自动填写姓名、身份证号（照片不上传、识别后立即丢弃）
 - 入场事由下拉选择（默认选中排序第一的启用事由）
 - 自动带入入场时间，提交后写入后端数据库
 - 接口未配置时降级为本地缓存，方便离线联调
@@ -30,16 +30,16 @@
 - 身份证号 AES-256-GCM 加密存储，HMAC 盲索引支持精确检索
 - 单号分段发号（E + 日期 + 序号），高并发下不重复
 - 登录失败锁定、按 IP 限流、管理端操作审计
-- 身份证 OCR 支持腾讯云 / 本地模拟 / 未配置三种模式
+- 身份证识别在手机本地完成，后端保留腾讯云 OCR 接口作为备用
 
 ## 系统架构
 
 ~~~mermaid
 flowchart LR
-  MP[微信小程序] -->|POST /api/entries<br/>POST /api/ocr/id-card| API[Spring Boot 后端]
+  MP[微信小程序<br/>端侧 OCR] -->|POST /api/entries| API[Spring Boot 后端]
   WEB[管理后台 React] -->|/api/admin/** Bearer Token| API
   API -->|JPA + HikariCP| DB[(MySQL 8)]
-  API -->|HTTPS| OCR[腾讯云 IDCardOCR]
+  API -.->|可选备用| OCR[腾讯云 IDCardOCR]
 ~~~
 
 ## 技术栈
@@ -51,7 +51,7 @@ flowchart LR
 | 鉴权 | 自签 JWT（HS256）、PBKDF2-HMAC-SHA256 密码哈希 |
 | 管理后台 | React 19、Vite 6、lucide-react、write-excel-file |
 | 小程序 | 微信原生小程序（WXML / WXSS / JS） |
-| OCR | 腾讯云 IDCardOCR（可切换 mock） |
+| OCR | 微信 VisionKit 端侧识别（免费、照片不出手机），后端保留腾讯云接口备用 |
 
 ## 目录结构
 
@@ -62,7 +62,7 @@ Login_System/
 │  ├─ src/components/        页面与弹窗组件
 │  └─ src/utils/             Excel 导出、格式化
 ├─ client/                    微信小程序
-│  ├─ api/entry.js            登记、OCR、事由同步
+│  ├─ api/entry.js            登记、事由同步
 │  ├─ config/api.js           接口地址配置
 │  └─ pages/index/            登记页
 ├─ sever/                     Spring Boot 后端
@@ -116,7 +116,7 @@ mvn spring-boot:run
 java -jar target/entry-server-1.0.0.jar --spring.profiles.active=demo
 ~~~
 
-demo 模式使用 H2 文件库，OCR 为模拟实现，管理员随机密码会打印在日志里。
+demo 模式使用 H2 文件库，管理员随机密码会打印在日志里。
 
 ### 3. 启动管理后台
 
@@ -135,7 +135,6 @@ npm run dev
 编辑 client/config/api.js：
 
 ~~~js
-ID_CARD_OCR_URL: 'http://localhost:8080/api/ocr/id-card',
 ENTRY_SUBMIT_URL: 'http://localhost:8080/api/entries',
 ENTRY_REASONS_URL: 'http://localhost:8080/api/entry-reasons'
 ~~~
@@ -157,8 +156,8 @@ ENTRY_REASONS_URL: 'http://localhost:8080/api/entry-reasons'
 | APP_TOKEN_TTL | 2h | 令牌有效期 |
 | APP_CORS_ORIGINS | localhost:5173 等 | 允许跨域的管理端地址 |
 | ADMIN_INIT_USERNAME / ADMIN_INIT_PASSWORD | admin / 随机并打印 | 首次启动创建的管理员 |
-| OCR_PROVIDER | none | none / mock / tencent |
-| TENCENT_OCR_SECRET_ID / TENCENT_OCR_SECRET_KEY | 空 | 腾讯云 OCR 密钥 |
+| OCR_PROVIDER | none | 后端备用 OCR：none / mock / tencent |
+| TENCENT_OCR_SECRET_ID / TENCENT_OCR_SECRET_KEY | 空 | 启用后端备用 OCR 时的腾讯云密钥 |
 
 密钥只在服务端环境变量中保存，不要提交到仓库。加密密钥一旦更换，历史身份证号将无法解密。
 
@@ -172,7 +171,7 @@ ENTRY_REASONS_URL: 'http://localhost:8080/api/entry-reasons'
 |---|---|---|
 | POST | /api/entries | 提交入场登记，返回单号 |
 | GET | /api/entry-reasons | 拉取启用的入场事由 |
-| POST | /api/ocr/id-card | 身份证识别（multipart，字段 file） |
+| POST | /api/ocr/id-card | 身份证识别（备用接口，小程序默认不调用） |
 
 提交登记示例：
 
@@ -201,11 +200,20 @@ ENTRY_REASONS_URL: 'http://localhost:8080/api/entry-reasons'
 
 另有 GET / 返回服务信息，GET /api/health 返回数据库健康状态。
 
+## 身份证识别（端侧）
+
+小程序使用微信 VisionKit 的 OCR 能力（基础库 2.27.0+）在手机本地识别身份证文字，
+再由前端解析姓名与身份证号；识别失败或机型不支持时自动降级为手动填写。
+
+- 照片不上传服务器，也不经过任何第三方 OCR
+- 识别成功立即清空预览并删除本机临时文件
+- 开发者工具模拟器通常不支持 VisionKit OCR，需要真机测试
+
 ## 数据与安全
 
 - 身份证号使用 AES-256-GCM 加密后存入 entry_record.id_card_cipher，每条记录随机 IV
 - 同时保存 HMAC-SHA256 盲索引与后 4 位：支持完整证件号精确搜索、尾号搜索，姓名支持模糊搜索
-- 身份证照片仅用于单次 OCR：不写数据库、不写磁盘、不记日志，识别成功后小程序立即删除本地临时文件
+- 身份证照片只在手机本地参与识别：不上传、不写数据库、不写磁盘、不记日志，识别后立即删除临时文件
 - 密码使用 PBKDF2-HMAC-SHA256 加盐哈希；连续 5 次失败锁定 15 分钟
 - 管理端操作（登录、删除、事由变更）写入 admin_audit_log，不记录完整身份证号
 - 删除入场记录为软删除，保留 deleted_at / deleted_by

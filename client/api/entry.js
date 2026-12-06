@@ -1,49 +1,5 @@
 const config = require('../config/api')
 
-function recognizeIdCard(filePath) {
-  if (!config.ID_CARD_OCR_URL) {
-    return Promise.resolve(null)
-  }
-
-  return new Promise((resolve, reject) => {
-    wx.uploadFile({
-      url: config.ID_CARD_OCR_URL,
-      filePath,
-      name: 'file',
-      timeout: config.REQUEST_TIMEOUT,
-      formData: {
-        source: 'wechat-mini-program'
-      },
-      success(response) {
-        let body
-        try {
-          body = JSON.parse(response.data)
-        } catch (error) {
-          reject(new Error('身份证识别服务返回格式错误'))
-          return
-        }
-
-        const isHttpSuccess = response.statusCode >= 200 && response.statusCode < 300
-        const isBusinessSuccess =
-          body.code === undefined ||
-          body.code === 0 ||
-          body.code === 200 ||
-          body.success === true
-
-        if (isHttpSuccess && isBusinessSuccess) {
-          resolve(body.data || body)
-          return
-        }
-
-        reject(new Error(body.message || `身份证识别失败（${response.statusCode}）`))
-      },
-      fail(error) {
-        reject(new Error(error.errMsg || '身份证照片上传失败'))
-      }
-    })
-  })
-}
-
 function saveLocally(payload) {
   const records = wx.getStorageSync(config.LOCAL_STORAGE_KEY) || []
   records.unshift({
@@ -139,7 +95,6 @@ function fetchEntryReasons() {
 }
 
 module.exports = {
-  recognizeIdCard,
   submitEntry,
   fetchEntryReasons
 }

@@ -100,4 +100,7 @@
   </button>
 
   <text class="privacy-note">身份信息仅用于本次入场登记</text>
+
+  <!-- 本地 OCR 使用的离屏画布，不显示在界面上 -->
+  <canvas type="2d" id="ocr-canvas" class="ocr-canvas"></canvas>
 </view>
