@@ -1,6 +1,7 @@
 spring:
   datasource:
-    url: jdbc:h2:mem:entrytest;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE
+    # LOCK_TIMEOUT：登录对账号行加写锁，并发测试中排队等待需超过 H2 默认的 1 秒
+    url: jdbc:h2:mem:entrytest;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE;LOCK_TIMEOUT=10000
     driver-class-name: org.h2.Driver
     username: sa
     password: ""

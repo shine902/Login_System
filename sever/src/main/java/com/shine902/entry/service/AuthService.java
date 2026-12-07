@@ -40,13 +40,21 @@ public class AuthService {
         this.properties = properties;
     }
 
-    @Transactional
+    /**
+     * 管理员登录。
+     *
+     * <p>登录失败时需要先持久化失败计数、锁定时间和 LOGIN_FAILED 审计日志，再抛出 401。
+     * {@link ApiException} 是 RuntimeException，Spring 默认会回滚事务，导致上述写入全部丢失、
+     * 锁定机制失效，因此这里显式声明 {@code noRollbackFor = ApiException.class}。
+     * 其它非预期异常（数据库错误等）仍按默认规则回滚。</p>
+     */
+    @Transactional(noRollbackFor = ApiException.class)
     public LoginResponse login(LoginRequest request, String ip) {
         rateLimiter.check("login:" + ip, 20, Duration.ofMinutes(1), "登录尝试过于频繁，请稍后再试");
 
         LocalDateTime now = LocalDateTime.now();
         String username = request.username().trim();
-        AdminUser admin = adminUsers.findByUsername(username).orElse(null);
+        AdminUser admin = adminUsers.findByUsernameForUpdate(username).orElse(null);
 
         if (admin == null) {
             auditService.recordAs(null, username, "LOGIN_FAILED", "ADMIN", null, "账号不存在", ip);
@@ -76,14 +84,16 @@ public class AuthService {
                     : "账号或密码错误");
         }
 
+        // 先签发令牌：若签发失败（ApiException 不回滚），不会留下「已登录」的状态更新
+        TokenService.IssuedToken issued = tokenService.issue(
+                admin.getId(), admin.getUsername(), admin.getDisplayName());
+
         admin.setFailedAttempts(0);
         admin.setLockedUntil(null);
         admin.setLastLoginAt(now);
         admin.setUpdatedAt(now);
         adminUsers.save(admin);
 
-        TokenService.IssuedToken issued = tokenService.issue(
-                admin.getId(), admin.getUsername(), admin.getDisplayName());
         auditService.recordAs(admin.getId(), admin.getUsername(), "LOGIN_SUCCESS", "ADMIN",
                 String.valueOf(admin.getId()), "登录成功", ip);
 
