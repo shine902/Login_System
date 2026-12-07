@@ -10,7 +10,7 @@
 
 ### 微信小程序
 
-- 拍摄身份证 → 微信 VisionKit 端侧 OCR 自动填写姓名、身份证号（照片不上传、识别后立即丢弃）
+- 拍摄身份证 → 压缩后上传自有后端 OCR Sidecar（RapidOCR / PP-OCRv4 本地推理，照片仅在内存识别后立即丢弃，不落盘、不入库）
 - 入场事由下拉选择（默认选中排序第一的启用事由）
 - 自动带入入场时间，提交后写入后端数据库
 - 接口未配置时降级为本地缓存，方便离线联调
@@ -21,7 +21,7 @@
 - 入场记录分页、姓名/证件号搜索、日期范围筛选
 - 身份证号默认打码，点击可查看、可复制
 - 删除记录（软删除，保留操作日志）
-- 导出入场记录 Excel（含统计页）
+- 导出入场记录 Excel
 - 入场事由管理：新增、改名、排序、启用/停用，实时同步小程序
 
 ### 后端
@@ -30,15 +30,16 @@
 - 身份证号 AES-256-GCM 加密存储，HMAC 盲索引支持精确检索
 - 单号分段发号（E + 日期 + 序号），高并发下不重复
 - 登录失败锁定、按 IP 限流、管理端操作审计
-- 身份证识别目前在手机本地完成，后端保留 `/api/ocr/id-card` 扩展接口（支持 `none` / `mock`）
+- 身份证识别接入同机轻量 Python OCR Sidecar（RapidOCR + ONNX Runtime），照片纯内存流转不落盘
 
 ## 系统架构
 
 ~~~mermaid
 flowchart LR
-  MP[微信小程序<br/>端侧 OCR] -->|POST /api/entries| API[Spring Boot 后端]
+  MP[微信小程序] -->|POST /api/ocr/id-card<br/>POST /api/entries| API[Spring Boot 后端]
   WEB[管理后台 React] -->|/api/admin/** Bearer Token| API
   API -->|JPA + HikariCP| DB[(MySQL 8)]
+  API -->|本机 HTTP| OCR[Python OCR Sidecar<br/>RapidOCR ONNX]
 ~~~
 
 ## 技术栈
@@ -50,7 +51,7 @@ flowchart LR
 | 鉴权 | 自签 JWT（HS256）、PBKDF2-HMAC-SHA256 密码哈希 |
 | 管理后台 | React 19、Vite 6、lucide-react、write-excel-file |
 | 小程序 | 微信原生小程序（WXML / WXSS / JS） |
-| OCR | 微信 VisionKit 端侧识别（免费、照片不出手机），后端保留 `/api/ocr/id-card` 扩展接口 |
+| OCR | 同机 Python Sidecar（FastAPI + RapidOCR ONNX / PP-OCRv4，离线本地推理，照片不落盘） |
 
 ## 目录结构
 
@@ -61,9 +62,13 @@ Login_System/
 │  ├─ src/components/        页面与弹窗组件
 │  └─ src/utils/             Excel 导出、格式化
 ├─ client/                    微信小程序
-│  ├─ api/entry.js            登记、事由同步
+│  ├─ api/entry.js            登记、OCR 上传、事由同步
 │  ├─ config/api.js           接口地址配置
 │  └─ pages/index/            登记页
+├─ ocr-service/               轻量 Python OCR Sidecar（FastAPI + RapidOCR ONNX）
+│  ├─ app/                    HTTP 接口、图像预处理与身份证字段提取
+│  ├─ tests/                  字段提取与接口单测
+│  └─ Dockerfile              容器化部署配置
 ├─ sever/                     Spring Boot 后端
 │  ├─ src/main/java/…         控制器、服务、加密、鉴权
 │  ├─ src/main/resources/     application.yml、schema-mysql.sql
@@ -103,9 +108,22 @@ $env:APP_CRYPTO_KEY='第一步生成的密钥'
 $env:APP_CRYPTO_INDEX_KEY='另一次生成的密钥'
 $env:APP_JWT_SECRET='随机字符串'
 $env:ADMIN_INIT_PASSWORD='管理员初始密码'
+$env:OCR_PROVIDER='local'
+$env:OCR_LOCAL_ENDPOINT='http://127.0.0.1:8090/ocr/id-card'
 
 mvn spring-boot:run
 ~~~
+
+### 2.5 启动本地 OCR Sidecar（可选，开启 OCR_PROVIDER=local 时需要）
+
+~~~powershell
+cd ocr-service
+python -m venv .venv
+.\.venv\Scripts\pip install -r requirements.txt
+.\.venv\Scripts\python -m app.main
+~~~
+
+默认监听 http://127.0.0.1:8090，详见 ocr-service/README.md。
 
 默认监听 http://localhost:8080。首次启动会创建管理员并写入三条默认入场事由（应急局考试、外来宾客、施工后勤人员）。
 
@@ -131,16 +149,19 @@ npm run dev
 
 ### 4. 配置小程序
 
-编辑 client/config/api.js：
+编辑 client/config/api.js 中的 `ENV_BASE_URLS`（自动按微信 `envVersion` 区分环境）：
 
 ~~~js
-ENTRY_SUBMIT_URL: 'http://localhost:8080/api/entries',
-ENTRY_REASONS_URL: 'http://localhost:8080/api/entry-reasons'
+const ENV_BASE_URLS = {
+  develop: 'http://127.0.0.1:8080',
+  trial: 'https://你的备案域名',
+  release: 'https://你的备案域名'
+}
 ~~~
 
-- 开发者工具：详情 → 本地设置 → 勾选「不校验合法域名」
-- 真机预览：把 localhost 换成电脑局域网 IP（手机与电脑同一 Wi-Fi）
-- 线上：必须使用 HTTPS 域名，并在微信公众平台配置 request 合法域名
+- 开发者工具（`develop`）：详情 → 本地设置 → 勾选「不校验合法域名」
+- 真机预览：把 `develop` 里的 `127.0.0.1` 换成电脑局域网 IP（手机与电脑同一 Wi-Fi）
+- 体验版 / 正式版（`trial` / `release`）：强制要求 `https://` 域名且自动关闭本地 Mock，并在微信公众平台配置 `request` 与 `uploadFile` 合法域名
 
 ## 环境变量
 
@@ -156,7 +177,10 @@ ENTRY_REASONS_URL: 'http://localhost:8080/api/entry-reasons'
 | APP_CORS_ORIGINS | localhost:5173 等 | 允许跨域的管理端地址 |
 | APP_TRUSTED_PROXIES | 127.0.0.1,::1 | 可信反向代理 IP/CIDR（逗号分隔），仅信任其转发的 X-Forwarded-For / X-Real-IP |
 | ADMIN_INIT_USERNAME / ADMIN_INIT_PASSWORD | admin / 随机并打印 | 首次启动创建的管理员 |
-| OCR_PROVIDER | none | 后端备用 OCR 模式：none / mock |
+| OCR_PROVIDER | none | 后端 OCR 模式：none / mock / local |
+| OCR_LOCAL_ENDPOINT | http://127.0.0.1:8090/ocr/id-card | OCR_PROVIDER=local 时的 Sidecar 接口地址 |
+| OCR_LOCAL_CONNECT_TIMEOUT / OCR_LOCAL_READ_TIMEOUT | 3s / 10s | OCR Sidecar 连接与读取超时 |
+| OCR_LOCAL_MAX_CONCURRENCY | 3 | OCR 并发推理上限 |
 
 密钥只在服务端环境变量中保存，不要提交到仓库。加密密钥一旦更换，历史身份证号将无法解密。
 
@@ -190,7 +214,11 @@ ENTRY_REASONS_URL: 'http://localhost:8080/api/entry-reasons'
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | POST | /api/admin/login | 管理员登录 |
-| GET | /api/admin/entries | 分页查询（page、pageSize、search、dateFrom、dateTo） |
+| POST | /api/admin/logout | 退出登录（立即使当前令牌失效） |
+| POST | /api/admin/change-password | 修改当前管理员密码（旧令牌立即失效） |
+| GET | /api/admin/entries | 分页查询（默认返回脱敏身份证号，pageSize 上限 100） |
+| GET | /api/admin/entries/{entryId}/id-card | 按需查看单条明文身份证号（记审计日志） |
+| GET | /api/admin/entries/export | 专用分页导出接口（含明文身份证号，记审计日志） |
 | DELETE | /api/admin/entries/{entryId} | 软删除记录 |
 | GET | /api/admin/reasons | 全部入场事由（含停用） |
 | POST | /api/admin/reasons | 新增事由 |
@@ -199,14 +227,13 @@ ENTRY_REASONS_URL: 'http://localhost:8080/api/entry-reasons'
 
 另有 GET / 返回服务信息，GET /api/health 返回数据库健康状态。
 
-## 身份证识别（端侧）
+## 身份证识别（本地 Python Sidecar）
 
-小程序使用微信 VisionKit 的 OCR 能力（基础库 2.27.0+）在手机本地识别身份证文字，
-再由前端解析姓名与身份证号；识别失败或机型不支持时自动降级为手动填写。
+后端通过同机轻量 Python Sidecar（`ocr-service/`，基于 `FastAPI` + `rapidocr-onnxruntime` 离线内置 PP-OCRv4 中文 ONNX 模型）识别身份证文字，再结合坐标框定位与 GB 11643-1999 校验位提取姓名和身份证号；识别失败或服务未启动时自动降级为手动填写。
 
-- 照片不上传服务器，也不经过任何第三方 OCR
-- 照片不在页面展示，识别结束（成功或失败）立即删除本机临时文件
-- 开发者工具模拟器通常不支持 VisionKit OCR，需要真机测试
+- 照片在小程序端压缩后通过 HTTPS 上传到自有后端，**不经过任何第三方公网 OCR API**
+- 后端与 OCR Sidecar 均仅在内存中解码推理，**不写磁盘、不写数据库、不记录原始照片与完整证件号日志**
+- 小程序在识别结束（成功或失败）后立即删除本机临时照片文件
 
 ## 数据与安全
 

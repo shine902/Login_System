@@ -39,7 +39,7 @@ public class HealthController {
         data.put("service", "entry-server");
         data.put("description", "入场登记系统后端 API（管理后台请访问 http://127.0.0.1:4173）");
         data.put("status", "UP");
-        data.put("time", Times.format(LocalDateTime.now(Times.ZONE)));
+        data.put("time", Times.format(Times.now()));
         data.put("endpoints", endpoints);
         return ApiResponse.ok(data);
     }
@@ -48,7 +48,7 @@ public class HealthController {
     public ResponseEntity<ApiResponse<Map<String, Object>>> health() {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("service", "entry-server");
-        data.put("time", Times.format(LocalDateTime.now(Times.ZONE)));
+        data.put("time", Times.format(Times.now()));
         try {
             jdbcTemplate.queryForObject("SELECT 1", Integer.class);
             data.put("database", "UP");

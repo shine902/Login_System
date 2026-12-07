@@ -15,4 +15,6 @@ public interface EntryRecordRepository extends JpaRepository<EntryRecord, Long>,
 
     long countByDeletedFalseAndEntryTimeGreaterThanEqual(LocalDateTime time);
 
+    boolean existsByIdCardHashAndDeletedFalseAndEntryTimeGreaterThanEqual(String idCardHash, LocalDateTime since);
+
 }

@@ -13,6 +13,7 @@ public class AppProperties {
     private final Admin admin = new Admin();
     private final Ocr ocr = new Ocr();
     private final Network network = new Network();
+    private final Entry entry = new Entry();
 
     public Crypto getCrypto() {
         return crypto;
@@ -36,6 +37,33 @@ public class AppProperties {
 
     public Network getNetwork() {
         return network;
+    }
+
+    public Entry getEntry() {
+        return entry;
+    }
+
+    public static class Entry {
+        /** 同一身份证号短时间防重复提交窗口；设为 0s 可关闭去重。 */
+        private Duration duplicateWindow = Duration.ofSeconds(60);
+        /** 单次导出允许的最大记录总数，超过时提示缩小日期范围分批导出。 */
+        private long maxExportRows = 50_000;
+
+        public Duration getDuplicateWindow() {
+            return duplicateWindow;
+        }
+
+        public void setDuplicateWindow(Duration duplicateWindow) {
+            this.duplicateWindow = duplicateWindow;
+        }
+
+        public long getMaxExportRows() {
+            return maxExportRows;
+        }
+
+        public void setMaxExportRows(long maxExportRows) {
+            this.maxExportRows = maxExportRows;
+        }
     }
 
     public static class Network {
@@ -157,6 +185,7 @@ public class AppProperties {
         private String provider = "none";
         private String mockName = "张三";
         private String mockIdCardNo = "110101199001011234";
+        private final Local local = new Local();
 
         public String getProvider() {
             return provider;
@@ -180,6 +209,49 @@ public class AppProperties {
 
         public void setMockIdCardNo(String mockIdCardNo) {
             this.mockIdCardNo = mockIdCardNo;
+        }
+
+        public Local getLocal() {
+            return local;
+        }
+    }
+
+    public static class Local {
+        private String endpoint = "http://127.0.0.1:8090/ocr/id-card";
+        private Duration connectTimeout = Duration.ofSeconds(3);
+        private Duration readTimeout = Duration.ofSeconds(10);
+        private int maxConcurrency = 3;
+
+        public String getEndpoint() {
+            return endpoint;
+        }
+
+        public void setEndpoint(String endpoint) {
+            this.endpoint = endpoint;
+        }
+
+        public Duration getConnectTimeout() {
+            return connectTimeout;
+        }
+
+        public void setConnectTimeout(Duration connectTimeout) {
+            this.connectTimeout = connectTimeout;
+        }
+
+        public Duration getReadTimeout() {
+            return readTimeout;
+        }
+
+        public void setReadTimeout(Duration readTimeout) {
+            this.readTimeout = readTimeout;
+        }
+
+        public int getMaxConcurrency() {
+            return maxConcurrency;
+        }
+
+        public void setMaxConcurrency(int maxConcurrency) {
+            this.maxConcurrency = maxConcurrency;
         }
     }
 }

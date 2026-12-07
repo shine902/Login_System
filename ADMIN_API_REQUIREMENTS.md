@@ -63,6 +63,11 @@ Authorization: Bearer <token>
 3. 涉及管理员权限的接口必须校验令牌。
 4. 连续登录失败应增加限流或锁定策略。
 
+## 退出登录与修改密码
+
+- `POST /api/admin/logout`：递增管理员 `token_version` 并记录 `LOGOUT` 审计日志，当前令牌立即失效。
+- `POST /api/admin/change-password`：请求体 `{ currentPassword, newPassword }`（新密码需 8–72 位且同时包含字母与数字，不能与当前密码相同），修改成功后递增 `token_version` 使旧令牌立即失效，并写入 `PASSWORD_CHANGE` 审计日志。
+
 ## 查询入场记录
 
 `GET /api/admin/entries`
@@ -72,8 +77,8 @@ Authorization: Bearer <token>
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `page` | number | 是 | 页码，从 1 开始 |
-| `pageSize` | number | 是 | 每页数量；Excel 导出时前端会请求 `10000` |
-| `search` | string | 否 | 按姓名或身份证号模糊搜索 |
+| `pageSize` | number | 是 | 每页数量（上限 `100`） |
+| `search` | string | 否 | 按姓名模糊搜索，或完整身份证号 / 4 位尾号（支持末位 `X`）精确搜索 |
 | `dateFrom` | string | 否 | 开始日期，格式 `YYYY-MM-DD` |
 | `dateTo` | string | 否 | 结束日期，格式 `YYYY-MM-DD` |
 
@@ -88,7 +93,7 @@ Authorization: Bearer <token>
       {
         "entryId": "E202612030001",
         "name": "张三",
-        "idCardNo": "110101199001011234",
+        "idCardNo": "110***********1234",
         "reasonId": 1,
         "reasonName": "应急局考试",
         "entryTime": "2026-12-03 20:30:00",
@@ -112,10 +117,36 @@ Authorization: Bearer <token>
 
 说明：
 
-- `items` 按入场时间倒序返回。
+- `items` 按入场时间倒序返回，其中 `idCardNo` 默认返回服务端脱敏值（`id_card_mask`）。
 - `summary` 统计全部历史记录，不受分页影响。
-- Excel 由浏览器在前端生成和下载，后端只需返回完整的筛选结果。
 - 身份证号属于敏感个人信息，日志中不得输出完整号码，接口必须使用 HTTPS。
+
+## 按需查看单条明文身份证号
+
+`GET /api/admin/entries/:entryId/id-card`
+
+成功响应：
+
+```json
+{
+  "code": 0,
+  "message": "查询成功",
+  "data": {
+    "entryId": "E202612030001",
+    "idCardNo": "110101199001011234"
+  }
+}
+```
+
+- 管理员点击“显示”时按需调用，服务端实时解密并写入 `ENTRY_VIEW_ID_CARD` 审计日志（不记录明文本身）。
+
+## 分页导出入场记录
+
+`GET /api/admin/entries/export`
+
+- 查询参数与列表一致，单批 `pageSize` 上限为 `1000`，返回完整明文身份证号供浏览器生成单 Sheet Excel；
+- 第 1 页请求时写入 `ENTRY_EXPORT` 审计日志（记录导出条数与脱敏筛选条件）；
+- 若匹配总条数超过服务端 `APP_ENTRY_MAX_EXPORT_ROWS`（默认 `50000`），返回 `400`（`code: 40007`）提示缩小日期范围分批导出。
 
 ## 删除入场记录
 

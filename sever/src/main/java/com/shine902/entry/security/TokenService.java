@@ -53,10 +53,14 @@ public class TokenService {
     public record IssuedToken(String token, long expiresInSeconds) {
     }
 
-    public record TokenPayload(long adminId, String username, String displayName, long expiresAt) {
+    public record TokenPayload(long adminId, String username, String displayName, int tokenVersion, long expiresAt) {
     }
 
     public IssuedToken issue(long adminId, String username, String displayName) {
+        return issue(adminId, username, displayName, 0);
+    }
+
+    public IssuedToken issue(long adminId, String username, String displayName, int tokenVersion) {
         long now = Instant.now().getEpochSecond();
         long exp = now + ttl.getSeconds();
 
@@ -68,6 +72,7 @@ public class TokenService {
         payload.put("uid", adminId);
         payload.put("sub", username);
         payload.put("name", displayName);
+        payload.put("ver", tokenVersion);
         payload.put("iat", now);
         payload.put("exp", exp);
 
@@ -98,9 +103,14 @@ public class TokenService {
                 throw ApiException.unauthorized("登录已过期，请重新登录");
             }
             long uid = ((Number) payload.get("uid")).longValue();
+            Object rawVer = payload.get("ver");
+            if (!(rawVer instanceof Number verNum)) {
+                throw ApiException.unauthorized("登录已失效，请重新登录");
+            }
+            int tokenVersion = verNum.intValue();
             String username = String.valueOf(payload.get("sub"));
             String name = payload.get("name") == null ? username : String.valueOf(payload.get("name"));
-            return new TokenPayload(uid, username, name, exp);
+            return new TokenPayload(uid, username, name, tokenVersion, exp);
         } catch (ApiException ex) {
             throw ex;
         } catch (Exception ex) {

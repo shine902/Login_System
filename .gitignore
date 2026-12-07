@@ -5,6 +5,11 @@ sever/target/
 sever/data/
 sever/logs/
 admin-web/logs/
+ocr-service/.venv/
+ocr-service/models/
+**/__pycache__/
+*.pyc
+.pytest_cache/
 *.log
 
 # 导出文件与参考资料

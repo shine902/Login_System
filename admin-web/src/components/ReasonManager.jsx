@@ -8,7 +8,7 @@ import {
   Tags,
   X
 } from 'lucide-react'
-import { createReason, deleteReason, fetchReasons, updateReason } from '../api/adminApi'
+import { ApiError, createReason, fetchReasons, updateReason } from '../api/adminApi'
 
 const emptyForm = {
   id: null,
@@ -18,7 +18,7 @@ const emptyForm = {
   enabled: true
 }
 
-export default function ReasonManager({ token, onClose, onChanged }) {
+export default function ReasonManager({ token, onClose, onChanged, onUnauthorized }) {
   const [reasons, setReasons] = useState([])
   const [form, setForm] = useState(emptyForm)
   const [loading, setLoading] = useState(true)
@@ -38,9 +38,14 @@ export default function ReasonManager({ token, onClose, onChanged }) {
         }
       })
       .catch((fetchError) => {
-        if (active) {
-          setError(fetchError.message || '入场事由加载失败')
+        if (!active) {
+          return
         }
+        if (fetchError instanceof ApiError && fetchError.status === 401) {
+          onUnauthorized?.()
+          return
+        }
+        setError(fetchError.message || '入场事由加载失败')
       })
       .finally(() => {
         if (active) {
@@ -128,6 +133,10 @@ export default function ReasonManager({ token, onClose, onChanged }) {
       await reload()
       onChanged?.()
     } catch (submitError) {
+      if (submitError instanceof ApiError && submitError.status === 401) {
+        onUnauthorized?.()
+        return
+      }
       setError(submitError.message || '保存失败')
     } finally {
       setSaving(false)
@@ -152,26 +161,11 @@ export default function ReasonManager({ token, onClose, onChanged }) {
       onChanged?.()
       setNotice(reason.enabled ? '已停用，小程序端不再显示该事由' : '已启用，小程序端可重新选择')
     } catch (toggleError) {
+      if (toggleError instanceof ApiError && toggleError.status === 401) {
+        onUnauthorized?.()
+        return
+      }
       setError(toggleError.message || '操作失败')
-    } finally {
-      setBusyId(null)
-    }
-  }
-
-  async function handleDisable(reason) {
-    if (busyId) {
-      return
-    }
-    setBusyId(reason.id)
-    setError('')
-    setNotice('')
-    try {
-      await deleteReason(token, reason.id)
-      await reload()
-      onChanged?.()
-      setNotice('已停用，小程序端不再显示该事由')
-    } catch (disableError) {
-      setError(disableError.message || '停用失败')
     } finally {
       setBusyId(null)
     }
@@ -309,18 +303,6 @@ export default function ReasonManager({ token, onClose, onChanged }) {
                         >
                           {busyId === reason.id ? <LoaderCircle className="spin" size={16} /> : <Power size={16} />}
                         </button>
-                        {reason.enabled && (
-                          <button
-                            className="table-icon-button table-icon-button--danger"
-                            type="button"
-                            title="停用并从列表隐藏"
-                            aria-label={`停用 ${reason.name}`}
-                            disabled={busyId === reason.id}
-                            onClick={() => handleDisable(reason)}
-                          >
-                            <X size={16} />
-                          </button>
-                        )}
                       </div>
                     </td>
                   </tr>

@@ -5,16 +5,21 @@ import {
   Clipboard,
   Copy,
   IdCard,
+  LoaderCircle,
   Tags,
   Trash2,
   UserRound,
   X
 } from 'lucide-react'
-import { formatDateTime, maskIdCard } from '../utils/formatters'
+import { ApiError, revealEntryIdCard } from '../api/adminApi'
+import { formatDateTime } from '../utils/formatters'
 
-export default function EntryDetailDrawer({ entry, onClose, onDelete }) {
+export default function EntryDetailDrawer({ entry, token, onUnauthorized, onClose, onDelete }) {
   const [copied, setCopied] = useState(false)
   const [showIdCard, setShowIdCard] = useState(false)
+  const [plainIdCard, setPlainIdCard] = useState('')
+  const [loadingIdCard, setLoadingIdCard] = useState(false)
+  const [idError, setIdError] = useState('')
 
   useEffect(() => {
     if (!entry) {
@@ -23,6 +28,9 @@ export default function EntryDetailDrawer({ entry, onClose, onDelete }) {
 
     setCopied(false)
     setShowIdCard(false)
+    setPlainIdCard('')
+    setLoadingIdCard(false)
+    setIdError('')
     const previousOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
 
@@ -43,9 +51,42 @@ export default function EntryDetailDrawer({ entry, onClose, onDelete }) {
     return null
   }
 
-  async function handleCopy() {
+  async function handleToggleIdCard() {
+    if (showIdCard) {
+      setShowIdCard(false)
+      return
+    }
+    if (plainIdCard) {
+      setShowIdCard(true)
+      return
+    }
+    if (loadingIdCard) {
+      return
+    }
+
+    setLoadingIdCard(true)
+    setIdError('')
     try {
-      await navigator.clipboard.writeText(entry.idCardNo)
+      const data = await revealEntryIdCard(token, entry.entryId)
+      setPlainIdCard(data.idCardNo)
+      setShowIdCard(true)
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        onUnauthorized?.()
+        return
+      }
+      setIdError(error.message || '获取明文身份证号失败')
+    } finally {
+      setLoadingIdCard(false)
+    }
+  }
+
+  async function handleCopy() {
+    if (!plainIdCard) {
+      return
+    }
+    try {
+      await navigator.clipboard.writeText(plainIdCard)
       setCopied(true)
       window.setTimeout(() => setCopied(false), 1600)
     } catch {
@@ -61,15 +102,16 @@ export default function EntryDetailDrawer({ entry, onClose, onDelete }) {
     },
     {
       label: '身份证号',
-      value: showIdCard ? entry.idCardNo : maskIdCard(entry.idCardNo),
+      value: showIdCard && plainIdCard ? plainIdCard : entry.idCardNo,
       icon: IdCard,
       action: (
         <button
           className="text-button"
           type="button"
-          onClick={() => setShowIdCard((current) => !current)}
+          disabled={loadingIdCard}
+          onClick={handleToggleIdCard}
         >
-          {showIdCard ? '隐藏' : '显示'}
+          {loadingIdCard ? <LoaderCircle className="spin" size={14} /> : showIdCard ? '隐藏' : '显示'}
         </button>
       )
     },
@@ -139,11 +181,17 @@ export default function EntryDetailDrawer({ entry, onClose, onDelete }) {
             })}
           </div>
 
+          {idError && (
+            <div className="error-banner" role="alert">
+              <span>{idError}</span>
+            </div>
+          )}
+
           <button
             className="copy-id-button"
             type="button"
             onClick={handleCopy}
-            disabled={!showIdCard}
+            disabled={!showIdCard || !plainIdCard}
           >
             {copied ? <Check size={17} /> : <Copy size={17} />}
             {copied ? '已复制身份证号' : '复制身份证号'}

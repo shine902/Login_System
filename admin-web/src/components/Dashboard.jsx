@@ -10,6 +10,7 @@ import {
   Eye,
   EyeOff,
   FileSpreadsheet,
+  KeyRound,
   Layers3,
   LoaderCircle,
   LogOut,
@@ -26,10 +27,14 @@ import {
   ApiError,
   DEMO_MODE,
   deleteEntry,
-  fetchEntries
+  exportEntriesData,
+  fetchEntries,
+  logout,
+  revealEntryIdCard
 } from '../api/adminApi'
 import { exportEntriesToExcel } from '../utils/exportExcel'
-import { formatDateTime, maskIdCard } from '../utils/formatters'
+import { formatDateTime } from '../utils/formatters'
+import ChangePasswordModal from './ChangePasswordModal'
 import ConfirmDialog from './ConfirmDialog'
 import EntryDetailDrawer from './EntryDetailDrawer'
 import ReasonManager from './ReasonManager'
@@ -63,7 +68,8 @@ export default function Dashboard({ session, onLogout }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [refreshKey, setRefreshKey] = useState(0)
-  const [revealedIds, setRevealedIds] = useState([])
+  const [revealedIdCards, setRevealedIdCards] = useState({})
+  const [revealingId, setRevealingId] = useState(null)
   const [selectedEntry, setSelectedEntry] = useState(null)
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [isDeleting, setIsDeleting] = useState(false)
@@ -71,6 +77,7 @@ export default function Dashboard({ session, onLogout }) {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [toast, setToast] = useState(null)
   const [reasonManagerOpen, setReasonManagerOpen] = useState(false)
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false)
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -84,6 +91,7 @@ export default function Dashboard({ session, onLogout }) {
     let active = true
     setLoading(true)
     setError('')
+    setRevealedIdCards({})
 
     fetchEntries(session.token, {
       ...filters,
@@ -148,8 +156,20 @@ export default function Dashboard({ session, onLogout }) {
     setToast({ message, type, id: Date.now() })
   }
 
+  async function handleSignOut() {
+    await logout(session.token)
+    onLogout()
+  }
+
   function handleFilterChange(name, value) {
-    setFilters((current) => ({ ...current, [name]: value }))
+    setFilters((current) => {
+      const next = { ...current, [name]: value }
+      if (next.dateFrom && next.dateTo && next.dateFrom > next.dateTo) {
+        showToast('开始日期不能晚于结束日期', 'error')
+        return current
+      }
+      return next
+    })
     setPage(1)
   }
 
@@ -160,12 +180,35 @@ export default function Dashboard({ session, onLogout }) {
     setPage(1)
   }
 
-  function toggleIdVisibility(entryId) {
-    setRevealedIds((current) =>
-      current.includes(entryId)
-        ? current.filter((id) => id !== entryId)
-        : [...current, entryId]
-    )
+  async function toggleIdVisibility(entryId) {
+    if (revealedIdCards[entryId]) {
+      setRevealedIdCards((current) => {
+        const next = { ...current }
+        delete next[entryId]
+        return next
+      })
+      return
+    }
+    if (revealingId) {
+      return
+    }
+
+    setRevealingId(entryId)
+    try {
+      const data = await revealEntryIdCard(session.token, entryId)
+      setRevealedIdCards((current) => ({
+        ...current,
+        [entryId]: data.idCardNo
+      }))
+    } catch (revealError) {
+      if (revealError instanceof ApiError && revealError.status === 401) {
+        onLogout()
+        return
+      }
+      showToast(revealError.message || '获取明文身份证号失败', 'error')
+    } finally {
+      setRevealingId(null)
+    }
   }
 
   async function handleDelete() {
@@ -185,6 +228,10 @@ export default function Dashboard({ session, onLogout }) {
       }
       showToast('入场记录已删除')
     } catch (deleteError) {
+      if (deleteError instanceof ApiError && deleteError.status === 401) {
+        onLogout()
+        return
+      }
       showToast(deleteError.message || '删除失败', 'error')
     } finally {
       setIsDeleting(false)
@@ -198,11 +245,9 @@ export default function Dashboard({ session, onLogout }) {
 
     setIsExporting(true)
     try {
-      const data = await fetchEntries(session.token, {
+      const data = await exportEntriesData(session.token, {
         ...filters,
-        search: appliedSearch,
-        page: 1,
-        pageSize: 10000
+        search: appliedSearch
       })
       if (!data.items || data.items.length === 0) {
         showToast('当前筛选条件下没有可导出的记录', 'error')
@@ -212,6 +257,10 @@ export default function Dashboard({ session, onLogout }) {
       await exportEntriesToExcel(data.items)
       showToast(`已导出 ${data.items.length} 条记录，文件在浏览器下载目录`)
     } catch (exportError) {
+      if (exportError instanceof ApiError && exportError.status === 401) {
+        onLogout()
+        return
+      }
       showToast(exportError.message || 'Excel 导出失败', 'error')
     } finally {
       setIsExporting(false)
@@ -292,7 +341,16 @@ export default function Dashboard({ session, onLogout }) {
           <button
             className="icon-button icon-button--dark"
             type="button"
-            onClick={onLogout}
+            onClick={() => setChangePasswordOpen(true)}
+            aria-label="修改密码"
+            title="修改密码"
+          >
+            <KeyRound size={17} />
+          </button>
+          <button
+            className="icon-button icon-button--dark"
+            type="button"
+            onClick={handleSignOut}
             aria-label="退出登录"
             title="退出登录"
           >
@@ -467,7 +525,9 @@ export default function Dashboard({ session, onLogout }) {
                         </tr>
                       ))
                     : records.map((entry, index) => {
-                        const idVisible = revealedIds.includes(entry.entryId)
+                        const plainId = revealedIdCards[entry.entryId]
+                        const idVisible = Boolean(plainId)
+                        const isRevealing = revealingId === entry.entryId
                         return (
                           <tr key={entry.entryId}>
                             <td className="cell-index">
@@ -479,16 +539,23 @@ export default function Dashboard({ session, onLogout }) {
                             <td>
                               <div className="id-card-cell">
                                 <span className="mono">
-                                  {idVisible ? entry.idCardNo : maskIdCard(entry.idCardNo)}
+                                  {idVisible ? plainId : entry.idCardNo}
                                 </span>
                                 <button
                                   className="table-icon-button"
                                   type="button"
                                   aria-label={idVisible ? '隐藏身份证号' : '显示身份证号'}
                                   title={idVisible ? '隐藏身份证号' : '显示身份证号'}
+                                  disabled={isRevealing}
                                   onClick={() => toggleIdVisibility(entry.entryId)}
                                 >
-                                  {idVisible ? <EyeOff size={16} /> : <Eye size={16} />}
+                                  {isRevealing ? (
+                                    <LoaderCircle className="spin" size={16} />
+                                  ) : idVisible ? (
+                                    <EyeOff size={16} />
+                                  ) : (
+                                    <Eye size={16} />
+                                  )}
                                 </button>
                               </div>
                             </td>
@@ -606,16 +673,31 @@ export default function Dashboard({ session, onLogout }) {
         </div>
       </main>
 
+      {changePasswordOpen && (
+        <ChangePasswordModal
+          token={session.token}
+          onClose={() => setChangePasswordOpen(false)}
+          onSuccess={() => {
+            setChangePasswordOpen(false)
+            onLogout()
+          }}
+          onUnauthorized={onLogout}
+        />
+      )}
+
       {reasonManagerOpen && (
         <ReasonManager
           token={session.token}
           onClose={() => setReasonManagerOpen(false)}
           onChanged={() => setRefreshKey((current) => current + 1)}
+          onUnauthorized={onLogout}
         />
       )}
 
       <EntryDetailDrawer
         entry={selectedEntry}
+        token={session.token}
+        onUnauthorized={onLogout}
         onClose={() => setSelectedEntry(null)}
         onDelete={(entry) => setDeleteTarget(entry)}
       />

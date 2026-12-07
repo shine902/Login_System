@@ -7,6 +7,7 @@ import com.shine902.entry.domain.AdminUser;
 import com.shine902.entry.repository.AdminAuditLogRepository;
 import com.shine902.entry.repository.AdminUserRepository;
 import com.shine902.entry.security.PasswordHasher;
+import com.shine902.entry.support.Times;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -78,7 +79,7 @@ class LoginLockoutTest {
 
         AdminUser locked = reload(username);
         assertThat(locked.getLockedUntil()).isNotNull();
-        assertThat(locked.getLockedUntil()).isAfter(LocalDateTime.now());
+        assertThat(locked.getLockedUntil()).isAfter(Times.now());
         assertThat(locked.getFailedAttempts()).isZero();
 
         // 锁定期间即使密码正确也必须拒绝
@@ -96,7 +97,7 @@ class LoginLockoutTest {
         String ip = "10.9.0.2";
 
         AdminUser admin = reload(username);
-        admin.setLockedUntil(LocalDateTime.now().minusMinutes(1));
+        admin.setLockedUntil(Times.now().minusMinutes(1));
         admin.setFailedAttempts(3);
         adminUsers.save(admin);
 
@@ -172,14 +173,14 @@ class LoginLockoutTest {
         assertThat(locked.getLockedUntil())
                 .as("并发失败不应丢失计数而绕过锁定")
                 .isNotNull()
-                .isAfter(LocalDateTime.now());
+                .isAfter(Times.now());
         // 行锁保证串行：恰好 5 次密码校验失败被记录，其余请求在锁定检查处被拒绝
         assertThat(auditFor(username, "LOGIN_FAILED")).hasSize(MAX_FAILED_ATTEMPTS);
     }
 
     private String createAdmin(String prefix) {
         String username = prefix + "-" + System.nanoTime();
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = Times.now();
         AdminUser admin = new AdminUser();
         admin.setUsername(username);
         admin.setPasswordHash(passwordHasher.hash(CORRECT_PASSWORD));

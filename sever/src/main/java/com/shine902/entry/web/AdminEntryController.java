@@ -1,6 +1,7 @@
 package com.shine902.entry.web;
 
 import com.shine902.entry.common.ApiResponse;
+import com.shine902.entry.dto.EntryIdCardView;
 import com.shine902.entry.dto.EntryPageView;
 import com.shine902.entry.service.EntryService;
 import com.shine902.entry.support.ClientIpResolver;
@@ -35,6 +36,25 @@ public class AdminEntryController {
             @RequestParam(required = false) String dateTo) {
         return ApiResponse.ok("查询成功",
                 entryService.query(page, pageSize, search, dateFrom, dateTo));
+    }
+
+    @GetMapping("/export")
+    public ApiResponse<EntryPageView> export(
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer pageSize,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) String dateFrom,
+            @RequestParam(required = false) String dateTo,
+            HttpServletRequest request) {
+        return ApiResponse.ok("导出成功",
+                entryService.exportBatch(page, pageSize, search, dateFrom, dateTo, clientIpResolver.resolve(request)));
+    }
+
+    @GetMapping("/{entryId}/id-card")
+    public ApiResponse<EntryIdCardView> revealIdCard(@PathVariable String entryId,
+                                                     HttpServletRequest request) {
+        return ApiResponse.ok("查询成功",
+                entryService.revealIdCard(entryId, clientIpResolver.resolve(request)));
     }
 
     @DeleteMapping("/{entryId}")

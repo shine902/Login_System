@@ -1814,3 +1814,37 @@ select:focus-visible {
     align-items: stretch;
   }
 }
+
+.password-dialog {
+  width: min(100%, 440px);
+}
+
+.password-dialog-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding-right: 28px;
+}
+
+.password-dialog-head h2 {
+  margin: 0;
+}
+
+.password-dialog-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: var(--primary-soft, #e5f5f2);
+  color: var(--primary, #0f766e);
+}
+
+.password-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 20px;
+}

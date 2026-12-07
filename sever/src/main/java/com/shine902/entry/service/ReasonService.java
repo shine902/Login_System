@@ -7,6 +7,7 @@ import com.shine902.entry.dto.ReasonRequest;
 import com.shine902.entry.dto.ReasonView;
 import com.shine902.entry.repository.EntryReasonRepository;
 import com.shine902.entry.security.AdminContext;
+import com.shine902.entry.support.Times;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -45,7 +46,7 @@ public class ReasonService {
             throw ApiException.conflict(40901, "该入场事由已存在");
         }
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = Times.now();
         String operator = AdminContext.current().username();
 
         EntryReason reason = new EntryReason();
@@ -83,7 +84,7 @@ public class ReasonService {
             reason.setEnabled(request.enabled());
         }
         reason.setUpdatedBy(AdminContext.current().username());
-        reason.setUpdatedAt(LocalDateTime.now());
+        reason.setUpdatedAt(Times.now());
         reasons.save(reason);
 
         auditService.record("REASON_UPDATE", "ENTRY_REASON", String.valueOf(id),
@@ -97,7 +98,7 @@ public class ReasonService {
                 .orElseThrow(() -> ApiException.notFound(40402, "入场事由不存在"));
         reason.setEnabled(false);
         reason.setUpdatedBy(AdminContext.current().username());
-        reason.setUpdatedAt(LocalDateTime.now());
+        reason.setUpdatedAt(Times.now());
         reasons.save(reason);
 
         auditService.record("REASON_DISABLE", "ENTRY_REASON", String.valueOf(id),

@@ -56,7 +56,7 @@ public final class IdCardValidator {
     private static boolean isValidBirthday(String birthday) {
         try {
             LocalDate date = LocalDate.parse(birthday, BIRTH_FORMAT);
-            LocalDate now = LocalDate.now();
+            LocalDate now = Times.today();
             return !date.isAfter(now) && date.getYear() >= 1900;
         } catch (DateTimeParseException ex) {
             return false;

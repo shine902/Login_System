@@ -5,6 +5,7 @@ import com.shine902.entry.domain.AdminAuditLog;
 import com.shine902.entry.repository.AdminAuditLogRepository;
 import com.shine902.entry.security.AdminContext;
 import com.shine902.entry.security.AdminPrincipal;
+import com.shine902.entry.support.Times;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -40,7 +41,7 @@ public class AuditService {
         log.setTargetId(targetId);
         log.setDetail(detail == null ? null : detail.substring(0, Math.min(detail.length(), 500)));
         log.setIp(ip);
-        log.setCreatedAt(LocalDateTime.now());
+        log.setCreatedAt(Times.now());
         repository.save(log);
     }
 }

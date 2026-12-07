@@ -26,6 +26,8 @@ class EntryConcurrencyTest {
 
     private static final int THREADS = 16;
     private static final int PER_THREAD = 5;
+    private static final int[] WEIGHTS = {7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2};
+    private static final char[] CHECK_CODES = {'1', '0', 'X', '9', '8', '7', '6', '5', '4', '3', '2'};
 
     @Autowired
     private EntryService entryService;
@@ -38,11 +40,11 @@ class EntryConcurrencyTest {
             final int index = i;
             tasks.add(() -> entryService.create(new EntryCreateRequest(
                     "并发用户" + index,
-                    "11010519491231002X",
+                    validIdCard(index),
                     null,
                     null,
                     null,
-                    "concurrency-test",
+                    "load-test",
                     1L,
                     null
             )).entryId());
@@ -56,5 +58,14 @@ class EntryConcurrencyTest {
         pool.shutdown();
 
         assertThat(ids).hasSize(THREADS * PER_THREAD);
+    }
+
+    private static String validIdCard(int seq) {
+        String body = String.format("110105199001%02d%03d", (seq % 28) + 1, (seq % 899) + 100);
+        int sum = 0;
+        for (int i = 0; i < 17; i++) {
+            sum += (body.charAt(i) - '0') * WEIGHTS[i];
+        }
+        return body + CHECK_CODES[sum % 11];
     }
 }

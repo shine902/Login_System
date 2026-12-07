@@ -112,7 +112,10 @@ demo 模式使用 H2 文件库（`./data/demo`），OCR 为模拟实现，首次
 | `APP_CORS_ORIGINS` | localhost:5173 等 | 允许跨域的管理端地址，逗号分隔 |
 | `APP_TRUSTED_PROXIES` | `127.0.0.1,::1` | 可信反向代理 IP 或 CIDR（逗号分隔），仅信任其转发的 `X-Forwarded-For` / `X-Real-IP` |
 | `ADMIN_INIT_USERNAME` / `ADMIN_INIT_PASSWORD` | admin / 随机并打印 | 首次启动创建的管理员 |
-| `OCR_PROVIDER` | none | `none` / `mock` |
+| `OCR_PROVIDER` | none | `none` / `mock` / `local` |
+| `OCR_LOCAL_ENDPOINT` | `http://127.0.0.1:8090/ocr/id-card` | 本地 Python OCR Sidecar 地址 |
+| `OCR_LOCAL_CONNECT_TIMEOUT` / `OCR_LOCAL_READ_TIMEOUT` | `3s` / `10s` | OCR Sidecar 超时时间 |
+| `OCR_LOCAL_MAX_CONCURRENCY` | `3` | OCR 最大并发推理数 |
 
 ## 接口一览
 
@@ -148,7 +151,11 @@ demo 模式使用 H2 文件库（`./data/demo`），OCR 为模拟实现，首次
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | POST | `/api/admin/login` | 登录，返回 token 与管理员信息 |
-| GET | `/api/admin/entries` | 分页查询，参数 `page`、`pageSize`、`search`、`dateFrom`、`dateTo` |
+| POST | `/api/admin/logout` | 退出登录，递增 `token_version` 使当前令牌立即作废 |
+| POST | `/api/admin/change-password` | 修改密码（需校验旧密码与强度），旧令牌立即作废 |
+| GET | `/api/admin/entries` | 分页查询（默认返回脱敏身份证号，`pageSize` 上限 100） |
+| GET | `/api/admin/entries/{entryId}/id-card` | 按需解密查看单条明文身份证号（写入 `ENTRY_VIEW_ID_CARD` 审计） |
+| GET | `/api/admin/entries/export` | 分页导出接口（返回完整明文，单批上限 1000，总上限可配，写入 `ENTRY_EXPORT` 审计） |
 | DELETE | `/api/admin/entries/{entryId}` | 软删除记录（保留操作日志） |
 | GET | `/api/admin/reasons` | 全部入场事由（含已停用） |
 | POST | `/api/admin/reasons` | 新增事由 `{ name, description, sortOrder }` |
@@ -157,17 +164,17 @@ demo 模式使用 H2 文件库（`./data/demo`），OCR 为模拟实现，首次
 
 ## 数据与安全设计
 
-1. **身份证照片不落库**：小程序端侧识别，照片不上传；若调用备用 OCR 接口，服务端也只在内存中读取字节流，
+1. **身份证照片不落库**：小程序压缩拍照后上传自有后端，服务端及同机 `ocr-service` 仅在内存中读取字节流，
    不写数据库、不写磁盘、不记日志；登记记录里只有识别出的姓名和身份证号，没有图片字段。
-   小程序在识别成功后会立即清空预览并删除本机临时文件，重新拍摄需再次点拍照。
+   小程序在识别结束后会立即删除本机临时文件。
 2. **身份信息加密**：身份证号用 AES-256-GCM 加密后写入 `entry_record.id_card_cipher`，
    每条记录独立随机 IV，密文带认证标签，篡改会解密失败。
 3. **检索能力**：密文无法 LIKE，因此同时保存：
    - `id_card_hash`：HMAC-SHA256 盲索引，支持完整身份证号精确检索；
    - `id_card_suffix`：后 4 位，支持按尾号搜索；
    - 姓名仍支持模糊搜索。管理后台的"姓名/身份证号"搜索框会自动识别输入类型。
-4. **敏感信息脱敏**：日志与审计记录不写完整身份证号；列表返回完整号码供管理员核对（与接口文档一致），
-   前端默认打码，点击后才显示。
+4. **敏感信息脱敏**：列表接口默认仅下发脱敏值（`id_card_mask`），管理员点击显示时调用单条解密接口并记审计；
+   专用导出接口提供完整明文并记录导出审计；日志与审计表均不写完整身份证号明文。
 5. **密码安全**：PBKDF2-HMAC-SHA256 加盐哈希；连续 5 次失败锁定 15 分钟；登录接口按 IP 限流。
 6. **审计**：登录成功/失败、删除记录、事由增改停用全部写入 `admin_audit_log`。
 7. **软删除**：删除入场记录只置 `deleted = true`，保留 `deleted_at`、`deleted_by`。

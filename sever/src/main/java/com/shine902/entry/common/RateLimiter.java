@@ -15,26 +15,37 @@ import java.util.concurrent.ConcurrentHashMap;
 @Component
 public class RateLimiter {
 
-    private final Map<String, Deque<Long>> buckets = new ConcurrentHashMap<>();
+    private final Map<String, Bucket> buckets = new ConcurrentHashMap<>();
+
+    private static final class Bucket {
+        final Deque<Long> timestamps = new ArrayDeque<>();
+        volatile long windowMillis;
+
+        Bucket(long windowMillis) {
+            this.windowMillis = windowMillis;
+        }
+    }
 
     public boolean tryAcquire(String key, int limit, Duration window) {
         long now = System.currentTimeMillis();
         long windowMillis = window.toMillis();
-        Deque<Long> timestamps = buckets.computeIfAbsent(key, k -> new ArrayDeque<>());
-        synchronized (timestamps) {
-            while (!timestamps.isEmpty() && now - timestamps.peekFirst() >= windowMillis) {
-                timestamps.pollFirst();
+        Bucket bucket = buckets.computeIfAbsent(key, k -> new Bucket(windowMillis));
+        synchronized (bucket) {
+            bucket.windowMillis = windowMillis;
+            while (!bucket.timestamps.isEmpty() && now - bucket.timestamps.peekFirst() >= windowMillis) {
+                bucket.timestamps.pollFirst();
             }
-            if (timestamps.size() >= limit) {
+            if (bucket.timestamps.size() >= limit) {
                 return false;
             }
-            timestamps.addLast(now);
+            bucket.timestamps.addLast(now);
         }
         if (buckets.size() > 10_000) {
             buckets.entrySet().removeIf(entry -> {
-                Deque<Long> value = entry.getValue();
+                Bucket value = entry.getValue();
                 synchronized (value) {
-                    return value.isEmpty() || now - value.peekLast() >= windowMillis;
+                    return value.timestamps.isEmpty()
+                            || now - value.timestamps.peekLast() >= value.windowMillis;
                 }
             });
         }

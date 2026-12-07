@@ -6,9 +6,9 @@
 
 在接口地址配置前，前端允许手动填写身份信息；提交时会把记录临时保存到微信本机存储，仅用于页面联调，不代表后端已经收到数据。
 
-## 身份证 OCR 识别（备用接口）
+## 身份证 OCR 识别
 
-> 小程序现已改用微信 VisionKit 端侧 OCR，照片不上传；本节接口保留给其他端或后续备用。
+> 小程序拍摄身份证后压缩上传到后端，由同机部署的轻量 Python OCR Sidecar（RapidOCR / PP-OCRv4 ONNX）在内存中实时识别，照片不落盘、不入库。
 
 `POST /api/ocr/id-card`
 
@@ -66,11 +66,11 @@ Content-Type: application/json
 | `name` | string | 是 | 姓名，已去除首尾空格 |
 | `idCardNo` | string | 是 | 15 位或 18 位身份证号，18 位时末位 X 为大写 |
 | `reasonId` | number | 是 | 入场事由 ID，必须是启用中的事由 |
-| `reasonName` | string | 否 | 事由名称，兼容字段；传了 `reasonId` 时以服务端查询结果为准 |
-| `entryTime` | string | 是 | 按 `Asia/Shanghai` 显示的入场时间 |
-| `entryTimestamp` | number | 是 | 入场时间的毫秒时间戳 |
-| `entryTimeIso` | string | 是 | ISO 8601 时间 |
-| `source` | string | 是 | 固定为 `wechat-mini-program` |
+| `reasonName` | string | 否 | 兼容字段，服务端忽略该值，一律以 `reasonId` 对应的数据库名称为准 |
+| `entryTime` | string | 否 | 兼容字段，服务端忽略客户端时间，一律以服务端当前 `Asia/Shanghai` 时间为准 |
+| `entryTimestamp` | number | 否 | 兼容字段，以服务端时间生成 |
+| `entryTimeIso` | string | 否 | 兼容字段，以服务端时间生成 |
+| `source` | string | 否 | 仅接受白名单值（`wechat-mini-program` / `web` / `h5` / `load-test`），其余归为 `wechat-mini-program` |
 
 成功响应示例：
 
@@ -99,7 +99,7 @@ Content-Type: application/json
 1. HTTP 状态码使用 `200` 或 `201`。
 2. 业务成功时返回 `code: 0`、`code: 200` 或 `success: true`。
 3. 业务失败时返回非成功业务码和可直接展示给用户的 `message`。
-4. 服务端必须再次校验姓名、身份证号、入场事由和入场时间，不能只依赖前端校验。
+4. 服务端会再次校验姓名、身份证号与启用中的 `reasonId`；入场时间一律由服务端生成；同一身份证短时间内（默认 60 秒，可通过 `APP_ENTRY_DUPLICATE_WINDOW` 配置）重复提交将返回 `409`（`code: 40902`）。
 5. 身份证号属于敏感个人信息，日志中不得记录完整号码，传输必须使用 HTTPS。
 
 ## 入场事由同步（已实现）
@@ -120,11 +120,6 @@ Content-Type: application/json
 }
 ```
 
-提交入场登记时新增可选字段：
-
-| 字段 | 类型 | 必填 | 说明 |
-| --- | --- | --- | --- |
-| `reasonId` | number | 否 | 入场事由 ID，必须是启用中的事由 |
-| `reasonName` | string | 否 | 兼容字段；未传 `reasonId` 时可直接传名称 |
+提交入场登记时必填 `reasonId`（必须是启用中的入场事由 ID），服务端不再接受仅传 `reasonName` 绕过事由字典。
 
 配置位置：`client/config/api.js` 的 `ENTRY_REASONS_URL`。

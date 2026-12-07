@@ -1,5 +1,5 @@
 import { createMockSummary, mockEntries } from '../data/mockEntries'
-import { toDateKey } from '../utils/formatters'
+import { maskIdCard, toDateKey } from '../utils/formatters'
 
 const API_BASE_URL = (import.meta.env.VITE_ADMIN_API_BASE_URL || '').replace(/\/$/, '')
 export const DEMO_MODE = String(import.meta.env.VITE_DEMO_MODE || 'false') === 'true'
@@ -28,11 +28,9 @@ function sleep(milliseconds) {
 }
 
 function buildUrl(path, params = {}) {
-  if (!API_BASE_URL) {
-    throw new ApiError('管理后台接口尚未配置')
-  }
-
-  const url = new URL(`${API_BASE_URL}${path}`)
+  // 允许生产环境留空 VITE_ADMIN_API_BASE_URL，自动走当前同域相对路径（Nginx 反代 /api/**）
+  const base = API_BASE_URL || window.location.origin
+  const url = new URL(`${base}${path}`)
   Object.entries(params).forEach(([key, value]) => {
     if (value !== undefined && value !== null && value !== '') {
       url.searchParams.set(key, String(value))
@@ -140,6 +138,39 @@ export async function login(username, password) {
   })
 }
 
+export async function logout(token) {
+  if (DEMO_MODE || !token) {
+    return
+  }
+  try {
+    await request('/api/admin/logout', { method: 'POST', token })
+  } catch {
+    // 即使令牌已过期也允许本地清理会话
+  }
+}
+
+export async function changePassword(token, currentPassword, newPassword) {
+  if (DEMO_MODE) {
+    await sleep(240)
+    if (!currentPassword || !newPassword) {
+      throw new ApiError('请填写当前密码和新密码', 400)
+    }
+    if (newPassword.length < 8 || !/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword)) {
+      throw new ApiError('新密码至少 8 位，且需同时包含字母和数字', 400)
+    }
+    if (newPassword === currentPassword) {
+      throw new ApiError('新密码不能与当前密码相同', 400)
+    }
+    return { success: true }
+  }
+
+  return request('/api/admin/change-password', {
+    method: 'POST',
+    token,
+    body: { currentPassword, newPassword }
+  })
+}
+
 export async function fetchEntries(token, filters = {}) {
   const page = Number(filters.page || 1)
   const pageSize = Number(filters.pageSize || 10)
@@ -149,7 +180,10 @@ export async function fetchEntries(token, filters = {}) {
     const filtered = mockEntryStore.filter((entry) => matchesFilters(entry, filters))
     const start = (page - 1) * pageSize
     return {
-      items: filtered.slice(start, start + pageSize),
+      items: filtered.slice(start, start + pageSize).map((entry) => ({
+        ...entry,
+        idCardNo: maskIdCard(entry.idCardNo)
+      })),
       total: filtered.length,
       page,
       pageSize,
@@ -167,6 +201,65 @@ export async function fetchEntries(token, filters = {}) {
       dateTo: filters.dateTo
     }
   })
+}
+
+export async function revealEntryIdCard(token, entryId) {
+  if (DEMO_MODE) {
+    await sleep(160)
+    const target = mockEntryStore.find((entry) => entry.entryId === entryId)
+    if (!target) {
+      throw new ApiError('入场记录不存在或已删除', 404)
+    }
+    return {
+      entryId: target.entryId,
+      idCardNo: target.idCardNo
+    }
+  }
+
+  return request(`/api/admin/entries/${encodeURIComponent(entryId)}/id-card`, {
+    token
+  })
+}
+
+export async function exportEntriesData(token, filters = {}) {
+  if (DEMO_MODE) {
+    await sleep(280)
+    const filtered = mockEntryStore.filter((entry) => matchesFilters(entry, filters))
+    return {
+      items: filtered,
+      total: filtered.length
+    }
+  }
+
+  const pageSize = 1000
+  const allItems = []
+  let page = 1
+  let total = 0
+
+  while (true) {
+    const batch = await request('/api/admin/entries/export', {
+      token,
+      params: {
+        page,
+        pageSize,
+        search: filters.search,
+        dateFrom: filters.dateFrom,
+        dateTo: filters.dateTo
+      }
+    })
+    const items = Array.isArray(batch.items) ? batch.items : []
+    total = Number(batch.total || 0)
+    allItems.push(...items)
+    if (items.length < pageSize || allItems.length >= total) {
+      break
+    }
+    page += 1
+  }
+
+  return {
+    items: allItems,
+    total
+  }
 }
 
 export async function deleteEntry(token, entryId) {

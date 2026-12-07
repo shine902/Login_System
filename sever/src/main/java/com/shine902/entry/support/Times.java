@@ -1,6 +1,7 @@
 package com.shine902.entry.support;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -14,6 +15,14 @@ public final class Times {
     public static final DateTimeFormatter DAY_KEY = DateTimeFormatter.ofPattern("yyyyMMdd");
 
     private Times() {
+    }
+
+    public static LocalDateTime now() {
+        return LocalDateTime.now(ZONE);
+    }
+
+    public static LocalDate today() {
+        return LocalDate.now(ZONE);
     }
 
     public static LocalDateTime parseDateTime(String value) {

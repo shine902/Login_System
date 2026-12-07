@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS admin_user (
   password_hash VARCHAR(255) NOT NULL COMMENT 'PBKDF2 密码哈希',
   display_name VARCHAR(64) NOT NULL COMMENT '显示名称',
   status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' COMMENT '状态 ACTIVE/DISABLED',
+  token_version INT NOT NULL DEFAULT 0 COMMENT '令牌版本号，改密/登出/停用时递增使旧令牌失效',
   failed_attempts INT NOT NULL DEFAULT 0 COMMENT '连续登录失败次数',
   locked_until DATETIME(3) NULL COMMENT '锁定截止时间',
   last_login_at DATETIME(3) NULL COMMENT '最近登录时间',
@@ -52,6 +53,7 @@ CREATE TABLE IF NOT EXISTS entry_record (
   UNIQUE KEY uk_entry_record_entry_id (entry_id),
   KEY idx_entry_record_time (entry_time),
   KEY idx_entry_record_hash (id_card_hash),
+  KEY idx_entry_record_suffix (id_card_suffix),
   KEY idx_entry_record_deleted_time (deleted, entry_time),
   KEY idx_entry_record_reason (reason_id),
   KEY idx_entry_record_reason_name (reason_name)

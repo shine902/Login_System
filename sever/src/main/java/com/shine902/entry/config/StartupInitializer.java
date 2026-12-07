@@ -5,6 +5,7 @@ import com.shine902.entry.domain.EntryReason;
 import com.shine902.entry.repository.AdminUserRepository;
 import com.shine902.entry.repository.EntryReasonRepository;
 import com.shine902.entry.security.PasswordHasher;
+import com.shine902.entry.support.Times;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
@@ -60,7 +61,7 @@ public class StartupInitializer implements ApplicationRunner {
             password = randomPassword();
         }
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = Times.now();
         AdminUser admin = new AdminUser();
         admin.setUsername(username);
         admin.setPasswordHash(passwordHasher.hash(password));
@@ -82,7 +83,7 @@ public class StartupInitializer implements ApplicationRunner {
         if (reasons.count() > 0) {
             return;
         }
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = Times.now();
         List<String[]> defaults = List.of(
                 new String[]{"应急局考试", "应急管理局组织的考试入场"},
                 new String[]{"外来宾客", "外来宾客来访登记"},

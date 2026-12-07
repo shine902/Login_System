@@ -29,6 +29,9 @@ public class AdminUser {
     @Column(nullable = false, length = 16)
     private String status = "ACTIVE";
 
+    @Column(name = "token_version", nullable = false)
+    private int tokenVersion;
+
     @Column(name = "failed_attempts", nullable = false)
     private int failedAttempts;
 
@@ -50,6 +53,10 @@ public class AdminUser {
 
     public boolean isLocked(LocalDateTime now) {
         return lockedUntil != null && lockedUntil.isAfter(now);
+    }
+
+    public void bumpTokenVersion() {
+        this.tokenVersion += 1;
     }
 
     public Long getId() {
@@ -90,6 +97,14 @@ public class AdminUser {
 
     public void setStatus(String status) {
         this.status = status;
+    }
+
+    public int getTokenVersion() {
+        return tokenVersion;
+    }
+
+    public void setTokenVersion(int tokenVersion) {
+        this.tokenVersion = tokenVersion;
     }
 
     public int getFailedAttempts() {

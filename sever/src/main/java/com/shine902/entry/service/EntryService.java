@@ -1,12 +1,14 @@
 package com.shine902.entry.service;
 
 import com.shine902.entry.common.ApiException;
+import com.shine902.entry.config.AppProperties;
 import com.shine902.entry.crypto.BlindIndexer;
 import com.shine902.entry.crypto.FieldCipher;
 import com.shine902.entry.domain.EntryReason;
 import com.shine902.entry.domain.EntryRecord;
 import com.shine902.entry.dto.EntryCreateRequest;
 import com.shine902.entry.dto.EntryCreateResponse;
+import com.shine902.entry.dto.EntryIdCardView;
 import com.shine902.entry.dto.EntryPageView;
 import com.shine902.entry.dto.EntrySummary;
 import com.shine902.entry.dto.EntryView;
@@ -23,15 +25,22 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 @Service
 public class EntryService {
+
+    private static final String DEFAULT_SOURCE = "wechat-mini-program";
+    private static final Set<String> ALLOWED_SOURCES = Set.of(
+            DEFAULT_SOURCE, "web", "h5", "load-test"
+    );
 
     private final EntryRecordRepository records;
     private final EntryReasonRepository reasons;
@@ -39,7 +48,11 @@ public class EntryService {
     private final BlindIndexer blindIndexer;
     private final SequenceService sequences;
     private final AuditService auditService;
+    private final AppProperties properties;
 
+    private static final int MAX_LIST_PAGE_SIZE = 100;
+    private static final int DEFAULT_EXPORT_PAGE_SIZE = 1000;
+    private static final int MAX_EXPORT_PAGE_SIZE = 1000;
     private static final long SUMMARY_TTL_MILLIS = 5000;
     private volatile EntrySummary cachedSummary;
     private volatile long summaryCachedAt;
@@ -49,18 +62,20 @@ public class EntryService {
                         FieldCipher cipher,
                         BlindIndexer blindIndexer,
                         SequenceService sequences,
-                        AuditService auditService) {
+                        AuditService auditService,
+                        AppProperties properties) {
         this.records = records;
         this.reasons = reasons;
         this.cipher = cipher;
         this.blindIndexer = blindIndexer;
         this.sequences = sequences;
         this.auditService = auditService;
+        this.properties = properties;
     }
 
     @Transactional
     public EntryCreateResponse create(EntryCreateRequest request) {
-        String name = request.name() == null ? "" : request.name().trim();
+        String name = sanitizeName(request.name());
         if (name.isEmpty() || name.length() > 30) {
             throw ApiException.badRequest(40001, "姓名长度需在 1-30 个字符之间");
         }
@@ -70,60 +85,45 @@ public class EntryService {
             throw ApiException.badRequest(40003, "身份证号格式不正确");
         }
 
-        EntryReason reason = null;
-        if (request.reasonId() != null) {
-            reason = reasons.findById(request.reasonId())
-                    .orElseThrow(() -> ApiException.badRequest(40004, "入场事由不存在或已停用"));
-            if (!reason.isEnabled()) {
-                throw ApiException.badRequest(40004, "入场事由不存在或已停用");
-            }
-        }
-        String reasonName = reason == null ? trimToNull(request.reasonName()) : reason.getName();
-        if (reasonName == null) {
+        // 强制校验启用中的入场事由，禁止仅凭客户端 reasonName 绕过字典管理
+        if (request.reasonId() == null) {
             throw ApiException.badRequest(40004, "请选择入场事由");
         }
-        if (reasonName.length() > 50) {
-            throw ApiException.badRequest(40001, "入场事由不能超过 50 个字符");
+        EntryReason reason = reasons.findById(request.reasonId())
+                .orElseThrow(() -> ApiException.badRequest(40004, "入场事由不存在或已停用"));
+        if (!reason.isEnabled()) {
+            throw ApiException.badRequest(40004, "入场事由不存在或已停用");
         }
+        String reasonName = reason.getName();
 
-        LocalDateTime entryTime;
-        long entryTimestamp;
-        if (request.entryTime() != null && !request.entryTime().isBlank()) {
-            try {
-                entryTime = Times.parseDateTime(request.entryTime());
-            } catch (DateTimeParseException ex) {
-                throw ApiException.badRequest(40005, "入场时间格式应为 yyyy-MM-dd HH:mm:ss");
+        // 入场时间一律以服务端权威时间为准，忽略客户端传入时间，防止伪造日期与刷爆发号序列
+        LocalDateTime now = Times.now();
+        LocalDateTime entryTime = now;
+        long entryTimestamp = Times.toEpochMilli(entryTime);
+
+        String idCardHash = blindIndexer.index(idCardNo);
+        Duration duplicateWindow = properties.getEntry().getDuplicateWindow();
+        if (duplicateWindow != null && !duplicateWindow.isZero() && !duplicateWindow.isNegative()) {
+            LocalDateTime since = now.minus(duplicateWindow);
+            if (records.existsByIdCardHashAndDeletedFalseAndEntryTimeGreaterThanEqual(idCardHash, since)) {
+                throw ApiException.conflict(40902, "您刚刚已完成入场登记，请勿重复提交");
             }
-            entryTimestamp = Times.toEpochMilli(entryTime);
-        } else if (request.entryTimestamp() != null && request.entryTimestamp() > 0) {
-            entryTimestamp = request.entryTimestamp();
-            entryTime = Times.fromEpochMilli(entryTimestamp);
-        } else {
-            entryTime = LocalDateTime.now(Times.ZONE);
-            entryTimestamp = Times.toEpochMilli(entryTime);
         }
 
-        String source = trimToNull(request.source());
-        if (source == null) {
-            source = "wechat-mini-program";
-        }
-        if (source.length() > 64) {
-            source = source.substring(0, 64);
-        }
+        String source = normalizeSource(request.source());
 
         String dayKey = Times.DAY_KEY.format(entryTime);
         long seq = sequences.next(dayKey);
         String entryId = "E" + dayKey + String.format(Locale.ROOT, "%04d", seq);
 
-        LocalDateTime now = LocalDateTime.now();
         EntryRecord record = new EntryRecord();
         record.setEntryId(entryId);
         record.setName(name);
         record.setIdCardCipher(cipher.encrypt(idCardNo));
-        record.setIdCardHash(blindIndexer.index(idCardNo));
+        record.setIdCardHash(idCardHash);
         record.setIdCardSuffix(IdCardValidator.suffix(idCardNo));
         record.setIdCardMask(IdCardValidator.mask(idCardNo));
-        record.setReasonId(reason == null ? null : reason.getId());
+        record.setReasonId(reason.getId());
         record.setReasonName(reasonName);
         record.setEntryTime(entryTime);
         record.setEntryTimestamp(entryTimestamp);
@@ -146,8 +146,8 @@ public class EntryService {
         if (page < 1) {
             throw ApiException.badRequest(40001, "页码必须大于 0");
         }
-        if (pageSize < 1 || pageSize > 10000) {
-            throw ApiException.badRequest(40001, "每页数量需在 1-10000 之间");
+        if (pageSize < 1 || pageSize > MAX_LIST_PAGE_SIZE) {
+            throw ApiException.badRequest(40001, "每页数量需在 1-" + MAX_LIST_PAGE_SIZE + " 之间");
         }
 
         LocalDateTime from = parseDate(dateFrom, false);
@@ -163,11 +163,67 @@ public class EntryService {
                 PageRequest.of(page - 1, pageSize,
                         Sort.by(Sort.Order.desc("entryTime"), Sort.Order.desc("id"))));
 
+        // 列表默认仅下发脱敏身份证号，避免整页明文随网络批量暴露
         List<EntryView> items = pageResult.getContent().stream()
-                .map(this::toView)
+                .map(this::toMaskedView)
                 .toList();
 
         return new EntryPageView(items, pageResult.getTotalElements(), page, pageSize, summary());
+    }
+
+    @Transactional
+    public EntryIdCardView revealIdCard(String entryId, String ip) {
+        EntryRecord record = records.findByEntryIdAndDeletedFalse(entryId)
+                .orElseThrow(() -> ApiException.notFound(40401, "入场记录不存在或已删除"));
+
+        String plainIdCard = cipher.decrypt(record.getIdCardCipher());
+        auditService.record("ENTRY_VIEW_ID_CARD", "ENTRY", entryId,
+                "查看入场记录明文身份证号：" + record.getName(), ip);
+        return new EntryIdCardView(entryId, plainIdCard);
+    }
+
+    @Transactional
+    public EntryPageView exportBatch(Integer pageParam, Integer pageSizeParam, String search,
+                                     String dateFrom, String dateTo, String ip) {
+        int page = pageParam == null ? 1 : pageParam;
+        int pageSize = pageSizeParam == null ? DEFAULT_EXPORT_PAGE_SIZE : pageSizeParam;
+        if (page < 1) {
+            throw ApiException.badRequest(40001, "页码必须大于 0");
+        }
+        if (pageSize < 1 || pageSize > MAX_EXPORT_PAGE_SIZE) {
+            throw ApiException.badRequest(40001, "导出单批数量需在 1-" + MAX_EXPORT_PAGE_SIZE + " 之间");
+        }
+
+        LocalDateTime from = parseDate(dateFrom, false);
+        LocalDateTime to = parseDate(dateTo, true);
+        if (from != null && to != null && !from.isBefore(to)) {
+            throw ApiException.badRequest(40001, "开始日期不能晚于结束日期");
+        }
+
+        String term = trimToNull(search);
+        Specification<EntryRecord> specification = buildSpecification(from, to, term);
+
+        Page<EntryRecord> pageResult = records.findAll(specification,
+                PageRequest.of(page - 1, pageSize,
+                        Sort.by(Sort.Order.desc("entryTime"), Sort.Order.desc("id"))));
+
+        long total = pageResult.getTotalElements();
+        long maxExportRows = Math.max(1L, properties.getEntry().getMaxExportRows());
+        if (total > maxExportRows) {
+            throw ApiException.badRequest(40007,
+                    "符合条件的记录共 " + total + " 条，超过单次导出上限 " + maxExportRows + " 条，请缩小日期范围后分批导出");
+        }
+
+        if (page == 1) {
+            auditService.record("ENTRY_EXPORT", "ENTRY", null,
+                    "导出入场记录（共 " + total + " 条，筛选：" + describeFilters(term, dateFrom, dateTo) + "）", ip);
+        }
+
+        List<EntryView> items = pageResult.getContent().stream()
+                .map(this::toPlainView)
+                .toList();
+
+        return new EntryPageView(items, total, page, pageSize, null);
     }
 
     @Transactional
@@ -175,7 +231,7 @@ public class EntryService {
         EntryRecord record = records.findByEntryIdAndDeletedFalse(entryId)
                 .orElseThrow(() -> ApiException.notFound(40401, "入场记录不存在或已删除"));
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = Times.now();
         record.setDeleted(true);
         record.setDeletedAt(now);
         record.setDeletedBy(AdminContext.current().username());
@@ -202,11 +258,13 @@ public class EntryService {
                 List<Predicate> searchPredicates = new ArrayList<>();
                 searchPredicates.add(cb.like(root.get("name"), like, '\\'));
 
-                String normalizedId = IdCardValidator.normalize(term);
-                if (normalizedId.length() == 18 || normalizedId.length() == 15) {
-                    searchPredicates.add(cb.equal(root.get("idCardHash"), blindIndexer.index(normalizedId)));
-                } else if (term.matches("\\d{4}")) {
-                    searchPredicates.add(cb.equal(root.get("idCardSuffix"), term));
+                if (term.matches("[0-9Xx\\s-]+")) {
+                    String normalizedId = IdCardValidator.normalize(term);
+                    if (normalizedId.length() == 18 || normalizedId.length() == 15) {
+                        searchPredicates.add(cb.equal(root.get("idCardHash"), blindIndexer.index(normalizedId)));
+                    } else if (normalizedId.matches("\\d{3}[\\dX]")) {
+                        searchPredicates.add(cb.equal(root.get("idCardSuffix"), normalizedId));
+                    }
                 }
                 predicates.add(cb.or(searchPredicates.toArray(new Predicate[0])));
             }
@@ -224,7 +282,7 @@ public class EntryService {
             if (cachedSummary != null && System.currentTimeMillis() - summaryCachedAt < SUMMARY_TTL_MILLIS) {
                 return cachedSummary;
             }
-            LocalDateTime todayStart = LocalDate.now(Times.ZONE).atStartOfDay();
+            LocalDateTime todayStart = Times.today().atStartOfDay();
             EntrySummary fresh = new EntrySummary(
                     records.countByDeletedFalse(),
                     records.countByDeletedFalseAndEntryTimeGreaterThanEqual(todayStart),
@@ -240,11 +298,19 @@ public class EntryService {
         summaryCachedAt = 0L;
     }
 
-    private EntryView toView(EntryRecord record) {
+    private EntryView toMaskedView(EntryRecord record) {
+        return toView(record, record.getIdCardMask());
+    }
+
+    private EntryView toPlainView(EntryRecord record) {
+        return toView(record, cipher.decrypt(record.getIdCardCipher()));
+    }
+
+    private EntryView toView(EntryRecord record, String idCardNo) {
         return new EntryView(
                 record.getEntryId(),
                 record.getName(),
-                cipher.decrypt(record.getIdCardCipher()),
+                idCardNo,
                 record.getReasonId(),
                 record.getReasonName(),
                 Times.format(record.getEntryTime()),
@@ -253,6 +319,26 @@ public class EntryService {
                 record.getSource(),
                 record.getCreatedAt().atZone(Times.ZONE).toInstant().toString()
         );
+    }
+
+    private static String describeFilters(String term, String dateFrom, String dateTo) {
+        List<String> parts = new ArrayList<>();
+        if (dateFrom != null && !dateFrom.isBlank()) {
+            parts.add("from=" + dateFrom.trim());
+        }
+        if (dateTo != null && !dateTo.isBlank()) {
+            parts.add("to=" + dateTo.trim());
+        }
+        if (term != null) {
+            // 审计日志不记录完整身份证号明文
+            String normalized = IdCardValidator.normalize(term);
+            if (term.matches("[0-9Xx\\s-]+") && (normalized.length() == 18 || normalized.length() == 15)) {
+                parts.add("search=" + IdCardValidator.mask(normalized));
+            } else {
+                parts.add("search=" + term);
+            }
+        }
+        return parts.isEmpty() ? "全部" : String.join(", ", parts);
     }
 
     private static LocalDateTime parseDate(String value, boolean endOfDayExclusive) {
@@ -269,6 +355,22 @@ public class EntryService {
 
     private static String escapeLike(String value) {
         return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+    }
+
+    private static String sanitizeName(String value) {
+        if (value == null) {
+            return "";
+        }
+        return value.replaceAll("[\\p{Cntrl}]", "").trim();
+    }
+
+    private static String normalizeSource(String value) {
+        String trimmed = trimToNull(value);
+        if (trimmed == null) {
+            return DEFAULT_SOURCE;
+        }
+        String lower = trimmed.toLowerCase(Locale.ROOT);
+        return ALLOWED_SOURCES.contains(lower) ? lower : DEFAULT_SOURCE;
     }
 
     private static String trimToNull(String value) {
