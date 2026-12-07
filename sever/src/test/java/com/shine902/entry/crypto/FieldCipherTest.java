@@ -45,7 +45,7 @@ class FieldCipherTest {
     @Test
     void blindIndexIsStableAndKeyed() {
         AppProperties properties = new AppProperties();
-        properties.getCrypto().setIndexKey("index-key-a");
+        properties.getCrypto().setIndexKey("unit-test-index-key-a");
         BlindIndexer first = new BlindIndexer(properties);
         BlindIndexer second = new BlindIndexer(properties);
 

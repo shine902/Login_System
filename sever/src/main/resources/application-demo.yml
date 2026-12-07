@@ -13,6 +13,12 @@ spring:
       mode: never
 
 app:
+  crypto:
+    # 仅限本地 demo 模式使用的示例密钥，严禁用于生产环境
+    key: ${APP_CRYPTO_KEY:entry-server-local-development-key}
+    index-key: ${APP_CRYPTO_INDEX_KEY:entry-server-local-index-key}
+  auth:
+    jwt-secret: ${APP_JWT_SECRET:entry-server-local-jwt-secret}
   ocr:
     provider: ${OCR_PROVIDER:mock}
 

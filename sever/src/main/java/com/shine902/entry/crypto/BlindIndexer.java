@@ -1,6 +1,11 @@
 package com.shine902.entry.crypto;
 
 import com.shine902.entry.config.AppProperties;
+import com.shine902.entry.config.SecretValidation;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
 import javax.crypto.Mac;
@@ -15,17 +20,31 @@ import java.util.HexFormat;
 @Component
 public class BlindIndexer {
 
+    private static final Logger log = LoggerFactory.getLogger(BlindIndexer.class);
+
     private final SecretKeySpec key;
 
-    public BlindIndexer(AppProperties properties) {
-        String material = properties.getCrypto().getIndexKey();
-        if (material == null || material.isBlank()) {
-            material = properties.getCrypto().getKey();
-        }
-        if (material == null || material.isBlank()) {
-            material = "entry-server-local-index-key";
+    @Autowired
+    public BlindIndexer(AppProperties properties, Environment environment) {
+        boolean demo = SecretValidation.isDemoProfile(environment);
+        String rawIndexKey = properties.getCrypto().getIndexKey();
+        String material;
+        if (rawIndexKey != null && !rawIndexKey.isBlank()) {
+            material = SecretValidation.requireSecret(
+                    rawIndexKey, "APP_CRYPTO_INDEX_KEY", "app.crypto.index-key", demo);
+            if (demo && SecretValidation.DEMO_INDEX_KEY.equals(material)) {
+                log.warn("当前为 demo 模式，盲索引使用内置示例密钥，严禁用于生产环境");
+            }
+        } else {
+            material = SecretValidation.requireSecret(
+                    properties.getCrypto().getKey(), "APP_CRYPTO_KEY", "app.crypto.key", demo);
+            log.warn("未单独配置 APP_CRYPTO_INDEX_KEY，当前从 APP_CRYPTO_KEY 派生盲索引密钥；生产环境建议配置独立密钥");
         }
         this.key = new SecretKeySpec(sha256(material), "HmacSHA256");
+    }
+
+    public BlindIndexer(AppProperties properties) {
+        this(properties, null);
     }
 
     private static byte[] sha256(String value) {

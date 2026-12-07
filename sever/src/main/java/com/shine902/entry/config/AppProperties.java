@@ -12,6 +12,7 @@ public class AppProperties {
     private final Cors cors = new Cors();
     private final Admin admin = new Admin();
     private final Ocr ocr = new Ocr();
+    private final Network network = new Network();
 
     public Crypto getCrypto() {
         return crypto;
@@ -31,6 +32,23 @@ public class AppProperties {
 
     public Ocr getOcr() {
         return ocr;
+    }
+
+    public Network getNetwork() {
+        return network;
+    }
+
+    public static class Network {
+        /** 可信反向代理（IP 或 CIDR，逗号分隔），只有来自这些地址的请求才读取 X-Forwarded-For。 */
+        private String trustedProxies = "127.0.0.1,::1";
+
+        public String getTrustedProxies() {
+            return trustedProxies;
+        }
+
+        public void setTrustedProxies(String trustedProxies) {
+            this.trustedProxies = trustedProxies;
+        }
     }
 
     public static class Crypto {
@@ -139,7 +157,6 @@ public class AppProperties {
         private String provider = "none";
         private String mockName = "张三";
         private String mockIdCardNo = "110101199001011234";
-        private final Tencent tencent = new Tencent();
 
         public String getProvider() {
             return provider;
@@ -163,49 +180,6 @@ public class AppProperties {
 
         public void setMockIdCardNo(String mockIdCardNo) {
             this.mockIdCardNo = mockIdCardNo;
-        }
-
-        public Tencent getTencent() {
-            return tencent;
-        }
-    }
-
-    public static class Tencent {
-        private String secretId = "";
-        private String secretKey = "";
-        private String region = "ap-guangzhou";
-        private String endpoint = "ocr.tencentcloudapi.com";
-
-        public String getSecretId() {
-            return secretId;
-        }
-
-        public void setSecretId(String secretId) {
-            this.secretId = secretId;
-        }
-
-        public String getSecretKey() {
-            return secretKey;
-        }
-
-        public void setSecretKey(String secretKey) {
-            this.secretKey = secretKey;
-        }
-
-        public String getRegion() {
-            return region;
-        }
-
-        public void setRegion(String region) {
-            this.region = region;
-        }
-
-        public String getEndpoint() {
-            return endpoint;
-        }
-
-        public void setEndpoint(String endpoint) {
-            this.endpoint = endpoint;
         }
     }
 }

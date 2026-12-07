@@ -3,6 +3,11 @@ package com.shine902.entry.security;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.shine902.entry.common.ApiException;
 import com.shine902.entry.config.AppProperties;
+import com.shine902.entry.config.SecretValidation;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
 import javax.crypto.Mac;
@@ -21,6 +26,7 @@ import java.util.Map;
 @Component
 public class TokenService {
 
+    private static final Logger log = LoggerFactory.getLogger(TokenService.class);
     private static final Base64.Encoder URL_ENCODER = Base64.getUrlEncoder().withoutPadding();
     private static final Base64.Decoder URL_DECODER = Base64.getUrlDecoder();
 
@@ -28,13 +34,20 @@ public class TokenService {
     private final SecretKeySpec secretKey;
     private final Duration ttl;
 
-    public TokenService(AppProperties properties) {
-        String secret = properties.getAuth().getJwtSecret();
-        if (secret == null || secret.isBlank()) {
-            secret = "entry-server-local-jwt-secret";
+    @Autowired
+    public TokenService(AppProperties properties, Environment environment) {
+        boolean demo = SecretValidation.isDemoProfile(environment);
+        String secret = SecretValidation.requireSecret(
+                properties.getAuth().getJwtSecret(), "APP_JWT_SECRET", "app.auth.jwt-secret", demo);
+        if (demo && SecretValidation.DEMO_JWT_SECRET.equals(secret)) {
+            log.warn("当前为 demo 模式，登录令牌签名使用内置示例密钥，严禁用于生产环境");
         }
         this.secretKey = new SecretKeySpec(sha256(secret), "HmacSHA256");
         this.ttl = properties.getAuth().getTokenTtl();
+    }
+
+    public TokenService(AppProperties properties) {
+        this(properties, null);
     }
 
     public record IssuedToken(String token, long expiresInSeconds) {

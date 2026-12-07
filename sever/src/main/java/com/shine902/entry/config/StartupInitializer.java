@@ -45,7 +45,7 @@ public class StartupInitializer implements ApplicationRunner {
         String provider = properties.getOcr().getProvider();
         log.info("身份证识别服务模式：{}", provider);
         if ("mock".equalsIgnoreCase(provider)) {
-            log.warn("OCR 当前为 mock 模拟模式，仅用于本地联调；上线前请配置腾讯云密钥并设置 OCR_PROVIDER=tencent");
+            log.warn("OCR 当前为 mock 模拟模式，仅用于本地联调");
         }
     }
 

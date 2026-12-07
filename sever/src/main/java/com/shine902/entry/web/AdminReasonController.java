@@ -4,7 +4,7 @@ import com.shine902.entry.common.ApiResponse;
 import com.shine902.entry.dto.ReasonRequest;
 import com.shine902.entry.dto.ReasonView;
 import com.shine902.entry.service.ReasonService;
-import com.shine902.entry.support.RequestUtils;
+import com.shine902.entry.support.ClientIpResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -23,9 +23,11 @@ import java.util.List;
 public class AdminReasonController {
 
     private final ReasonService reasonService;
+    private final ClientIpResolver clientIpResolver;
 
-    public AdminReasonController(ReasonService reasonService) {
+    public AdminReasonController(ReasonService reasonService, ClientIpResolver clientIpResolver) {
         this.reasonService = reasonService;
+        this.clientIpResolver = clientIpResolver;
     }
 
     @GetMapping
@@ -37,7 +39,7 @@ public class AdminReasonController {
     public ApiResponse<ReasonView> create(@Valid @RequestBody ReasonRequest request,
                                           HttpServletRequest httpRequest) {
         return ApiResponse.ok("新增成功",
-                reasonService.create(request, RequestUtils.clientIp(httpRequest)));
+                reasonService.create(request, clientIpResolver.resolve(httpRequest)));
     }
 
     @PutMapping("/{id}")
@@ -45,12 +47,12 @@ public class AdminReasonController {
                                           @Valid @RequestBody ReasonRequest request,
                                           HttpServletRequest httpRequest) {
         return ApiResponse.ok("保存成功",
-                reasonService.update(id, request, RequestUtils.clientIp(httpRequest)));
+                reasonService.update(id, request, clientIpResolver.resolve(httpRequest)));
     }
 
     @DeleteMapping("/{id}")
     public ApiResponse<Void> disable(@PathVariable Long id, HttpServletRequest request) {
-        reasonService.disable(id, RequestUtils.clientIp(request));
+        reasonService.disable(id, clientIpResolver.resolve(request));
         return ApiResponse.ok("已停用", null);
     }
 }

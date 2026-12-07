@@ -77,9 +77,6 @@ $env:APP_CRYPTO_KEY='第 2 步生成'
 $env:APP_CRYPTO_INDEX_KEY='第 2 步生成'
 $env:APP_JWT_SECRET='第 2 步生成'
 $env:ADMIN_INIT_PASSWORD='管理员初始密码'
-$env:OCR_PROVIDER='tencent'
-$env:TENCENT_OCR_SECRET_ID='...'
-$env:TENCENT_OCR_SECRET_KEY='...'
 
 mvn spring-boot:run
 # 或：java -jar target/entry-server-1.0.0.jar
@@ -108,14 +105,14 @@ demo 模式使用 H2 文件库（`./data/demo`），OCR 为模拟实现，首次
 | `SERVER_PORT` | 8080 | 服务端口 |
 | `DB_URL` | 本机 login_system | JDBC 地址 |
 | `DB_USERNAME` / `DB_PASSWORD` | root / 空 | 数据库账号 |
-| `APP_CRYPTO_KEY` | 内置开发密钥（告警） | 身份证 AES 密钥，Base64 或口令 |
-| `APP_CRYPTO_INDEX_KEY` | 由加密密钥派生 | 盲索引密钥 |
-| `APP_JWT_SECRET` | 内置开发密钥 | 登录令牌签名密钥 |
+| `APP_CRYPTO_KEY` | 必填（demo 模式有示例值） | 身份证 AES 密钥（Base64 或 ≥16 位口令），缺失拒绝启动 |
+| `APP_CRYPTO_INDEX_KEY` | 由加密密钥派生 | 盲索引密钥（生产建议单独配置） |
+| `APP_JWT_SECRET` | 必填（demo 模式有示例值） | 登录令牌签名密钥（≥16 位），缺失拒绝启动 |
 | `APP_TOKEN_TTL` | 2h | 令牌有效期 |
 | `APP_CORS_ORIGINS` | localhost:5173 等 | 允许跨域的管理端地址，逗号分隔 |
+| `APP_TRUSTED_PROXIES` | `127.0.0.1,::1` | 可信反向代理 IP 或 CIDR（逗号分隔），仅信任其转发的 `X-Forwarded-For` / `X-Real-IP` |
 | `ADMIN_INIT_USERNAME` / `ADMIN_INIT_PASSWORD` | admin / 随机并打印 | 首次启动创建的管理员 |
-| `OCR_PROVIDER` | none | `none` / `mock` / `tencent` |
-| `TENCENT_OCR_SECRET_ID` / `TENCENT_OCR_SECRET_KEY` | 空 | 腾讯云 OCR 密钥 |
+| `OCR_PROVIDER` | none | `none` / `mock` |
 
 ## 接口一览
 
@@ -211,7 +208,6 @@ node scripts/loadtest.js read 100 10    # 100 并发查询管理端列表
 
 ## 部署注意
 
-- 必须启用 HTTPS（小程序与身份证信息传输要求），建议由 Nginx 终止 TLS 后反代到 8080。
+- 必须启用 HTTPS（小程序与身份证信息传输要求），建议由 Nginx 终止 TLS 后反代到 8080；若代理不在本机，通过 `APP_TRUSTED_PROXIES` 配置代理 IP 或网段（留空则忽略所有转发头）。
 - `APP_CRYPTO_KEY` 等密钥通过环境变量或密钥管理服务注入，不要写进仓库。
 - 管理端上线前把 `APP_CORS_ORIGINS` 收窄到真实域名。
-- 如启用后端备用 OCR（腾讯云），密钥仅保存在服务端，小程序不接触任何云厂商密钥。

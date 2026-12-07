@@ -3,7 +3,7 @@ package com.shine902.entry.web;
 import com.shine902.entry.common.ApiResponse;
 import com.shine902.entry.dto.EntryPageView;
 import com.shine902.entry.service.EntryService;
-import com.shine902.entry.support.RequestUtils;
+import com.shine902.entry.support.ClientIpResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -19,9 +19,11 @@ import java.util.Map;
 public class AdminEntryController {
 
     private final EntryService entryService;
+    private final ClientIpResolver clientIpResolver;
 
-    public AdminEntryController(EntryService entryService) {
+    public AdminEntryController(EntryService entryService, ClientIpResolver clientIpResolver) {
         this.entryService = entryService;
+        this.clientIpResolver = clientIpResolver;
     }
 
     @GetMapping
@@ -38,7 +40,7 @@ public class AdminEntryController {
     @DeleteMapping("/{entryId}")
     public ApiResponse<Map<String, String>> delete(@PathVariable String entryId,
                                                    HttpServletRequest request) {
-        entryService.delete(entryId, RequestUtils.clientIp(request));
+        entryService.delete(entryId, clientIpResolver.resolve(request));
         return ApiResponse.ok("删除成功", Map.of("entryId", entryId));
     }
 }

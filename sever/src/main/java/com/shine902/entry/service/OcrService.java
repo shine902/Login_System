@@ -3,11 +3,9 @@ package com.shine902.entry.service;
 import com.shine902.entry.common.ApiException;
 import com.shine902.entry.config.AppProperties;
 import com.shine902.entry.dto.OcrResult;
-import com.shine902.entry.service.ocr.TencentOcrClient;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.io.IOException;
 import java.util.Locale;
 
 @Service
@@ -16,11 +14,9 @@ public class OcrService {
     private static final long MAX_IMAGE_BYTES = 10L * 1024 * 1024;
 
     private final AppProperties properties;
-    private final TencentOcrClient tencentOcrClient;
 
-    public OcrService(AppProperties properties, TencentOcrClient tencentOcrClient) {
+    public OcrService(AppProperties properties) {
         this.properties = properties;
-        this.tencentOcrClient = tencentOcrClient;
     }
 
     public OcrResult recognize(MultipartFile file) {
@@ -39,17 +35,11 @@ public class OcrService {
                 ? "none"
                 : properties.getOcr().getProvider().trim().toLowerCase(Locale.ROOT);
 
-        try {
-            byte[] bytes = file.getBytes();
-            return switch (provider) {
-                case "mock" -> new OcrResult(properties.getOcr().getMockName(),
-                        properties.getOcr().getMockIdCardNo());
-                case "tencent" -> tencentOcrClient.recognize(bytes);
-                default -> throw ApiException.serviceUnavailable(50301,
-                        "身份证识别服务未配置，请手动填写身份信息");
-            };
-        } catch (IOException ex) {
-            throw ApiException.internal("读取上传图片失败");
-        }
+        return switch (provider) {
+            case "mock" -> new OcrResult(properties.getOcr().getMockName(),
+                    properties.getOcr().getMockIdCardNo());
+            default -> throw ApiException.serviceUnavailable(50301,
+                    "身份证识别服务未配置，请手动填写身份信息");
+        };
     }
 }

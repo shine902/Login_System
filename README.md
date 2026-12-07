@@ -30,7 +30,7 @@
 - 身份证号 AES-256-GCM 加密存储，HMAC 盲索引支持精确检索
 - 单号分段发号（E + 日期 + 序号），高并发下不重复
 - 登录失败锁定、按 IP 限流、管理端操作审计
-- 身份证识别在手机本地完成，后端保留腾讯云 OCR 接口作为备用
+- 身份证识别目前在手机本地完成，后端保留 `/api/ocr/id-card` 扩展接口（支持 `none` / `mock`）
 
 ## 系统架构
 
@@ -39,7 +39,6 @@ flowchart LR
   MP[微信小程序<br/>端侧 OCR] -->|POST /api/entries| API[Spring Boot 后端]
   WEB[管理后台 React] -->|/api/admin/** Bearer Token| API
   API -->|JPA + HikariCP| DB[(MySQL 8)]
-  API -.->|可选备用| OCR[腾讯云 IDCardOCR]
 ~~~
 
 ## 技术栈
@@ -51,7 +50,7 @@ flowchart LR
 | 鉴权 | 自签 JWT（HS256）、PBKDF2-HMAC-SHA256 密码哈希 |
 | 管理后台 | React 19、Vite 6、lucide-react、write-excel-file |
 | 小程序 | 微信原生小程序（WXML / WXSS / JS） |
-| OCR | 微信 VisionKit 端侧识别（免费、照片不出手机），后端保留腾讯云接口备用 |
+| OCR | 微信 VisionKit 端侧识别（免费、照片不出手机），后端保留 `/api/ocr/id-card` 扩展接口 |
 
 ## 目录结构
 
@@ -150,14 +149,14 @@ ENTRY_REASONS_URL: 'http://localhost:8080/api/entry-reasons'
 | SERVER_PORT | 8080 | 服务端口 |
 | DB_URL | 本机 login_system | JDBC 连接串 |
 | DB_USERNAME / DB_PASSWORD | root / 空 | 数据库账号 |
-| APP_CRYPTO_KEY | 内置开发密钥（启动告警） | 身份证 AES-256-GCM 密钥 |
-| APP_CRYPTO_INDEX_KEY | 由加密密钥派生 | 盲索引密钥 |
-| APP_JWT_SECRET | 内置开发密钥 | 登录令牌签名密钥 |
+| APP_CRYPTO_KEY | 必填（demo 模式有示例值） | 身份证 AES-256-GCM 密钥（至少 16 位），缺失拒绝启动 |
+| APP_CRYPTO_INDEX_KEY | 由加密密钥派生 | 盲索引密钥（建议单独配置） |
+| APP_JWT_SECRET | 必填（demo 模式有示例值） | 登录令牌签名密钥（至少 16 位），缺失拒绝启动 |
 | APP_TOKEN_TTL | 2h | 令牌有效期 |
 | APP_CORS_ORIGINS | localhost:5173 等 | 允许跨域的管理端地址 |
+| APP_TRUSTED_PROXIES | 127.0.0.1,::1 | 可信反向代理 IP/CIDR（逗号分隔），仅信任其转发的 X-Forwarded-For / X-Real-IP |
 | ADMIN_INIT_USERNAME / ADMIN_INIT_PASSWORD | admin / 随机并打印 | 首次启动创建的管理员 |
-| OCR_PROVIDER | none | 后端备用 OCR：none / mock / tencent |
-| TENCENT_OCR_SECRET_ID / TENCENT_OCR_SECRET_KEY | 空 | 启用后端备用 OCR 时的腾讯云密钥 |
+| OCR_PROVIDER | none | 后端备用 OCR 模式：none / mock |
 
 密钥只在服务端环境变量中保存，不要提交到仓库。加密密钥一旦更换，历史身份证号将无法解密。
 
@@ -241,7 +240,7 @@ node scripts/loadtest.js read 100 10
 ## 部署建议
 
 - 全站 HTTPS（小程序要求，且身份证信息属敏感数据）
-- Nginx 终止 TLS 后反代到 8080，配置 client_max_body_size 与上传限速
+- Nginx 终止 TLS 后反代到 8080，配置 client_max_body_size 与上传限速；若代理不在本机，通过 APP_TRUSTED_PROXIES 配置代理 IP/网段
 - 收窄 APP_CORS_ORIGINS 到真实管理端域名
 - 密钥通过环境变量或密钥管理服务注入；数据库使用最小权限账号
 - 生产建议开启 MySQL 慢查询日志，并为 entry_time、id_card_hash、deleted 等字段保留索引

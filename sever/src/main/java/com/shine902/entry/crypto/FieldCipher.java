@@ -2,8 +2,11 @@ package com.shine902.entry.crypto;
 
 import com.shine902.entry.common.ApiException;
 import com.shine902.entry.config.AppProperties;
+import com.shine902.entry.config.SecretValidation;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
 import javax.crypto.Cipher;
@@ -25,25 +28,31 @@ public class FieldCipher {
     private static final String TRANSFORMATION = "AES/GCM/NoPadding";
     private static final int IV_LENGTH = 12;
     private static final int TAG_BITS = 128;
-    private static final String DEV_FALLBACK = "entry-server-local-development-key";
 
     private final SecureRandom random = new SecureRandom();
     private final SecretKeySpec key;
 
-    public FieldCipher(AppProperties properties) {
-        this.key = new SecretKeySpec(resolveKey(properties.getCrypto().getKey(), "crypto.key"), "AES");
+    @Autowired
+    public FieldCipher(AppProperties properties, Environment environment) {
+        boolean demo = SecretValidation.isDemoProfile(environment);
+        String material = SecretValidation.requireSecret(
+                properties.getCrypto().getKey(), "APP_CRYPTO_KEY", "app.crypto.key", demo);
+        if (demo && SecretValidation.DEMO_CRYPTO_KEY.equals(material)) {
+            log.warn("当前为 demo 模式，身份证加密使用内置示例密钥，严禁用于生产环境");
+        }
+        this.key = new SecretKeySpec(resolveKey(material), "AES");
     }
 
-    private static byte[] resolveKey(String material, String name) {
-        if (material != null && !material.isBlank()) {
-            byte[] decoded = tryBase64(material.trim());
-            if (decoded != null && (decoded.length == 16 || decoded.length == 24 || decoded.length == 32)) {
-                return decoded;
-            }
-            return sha256(material.trim());
+    public FieldCipher(AppProperties properties) {
+        this(properties, null);
+    }
+
+    private static byte[] resolveKey(String material) {
+        byte[] decoded = tryBase64(material);
+        if (decoded != null && (decoded.length == 16 || decoded.length == 24 || decoded.length == 32)) {
+            return decoded;
         }
-        log.warn("未配置 app.{}，当前使用内置开发密钥；生产环境务必通过环境变量配置独立密钥", name);
-        return sha256(DEV_FALLBACK);
+        return sha256(material);
     }
 
     private static byte[] tryBase64(String value) {
